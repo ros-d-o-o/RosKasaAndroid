@@ -226,8 +226,9 @@ public class HotelSobeDialog {
             return false;
         });
 
-        // Gumb SKUPINE (getListaSkupin -> HIS_CENIK_AI)
+        // Gumb SKUPINE (getListaSkupin -> HIS_CENIK_AI), viden samo pri SKUPINENASOBO=D (Delphi FormSobe.pas)
         if (btnSkupine != null) {
+            btnSkupine.setVisibility(globals.isSkupineNaSobo() ? View.VISIBLE : View.GONE);
             btnSkupine.setOnClickListener(v -> {
                 pbLoading.setVisibility(View.VISIBLE);
                 tvEmptyMessage.setVisibility(View.GONE);
@@ -294,8 +295,9 @@ public class HotelSobeDialog {
             });
         }
 
-        // Gumb OBROKI (getObroki -> Zajtrk / Kosilo / Večerja)
+        // Gumb OBROKI (getObroki -> Zajtrk / Kosilo / Večerja), viden samo pri OBROKI=D (Delphi FormSobe.pas)
         if (btnObroki != null) {
+            btnObroki.setVisibility(globals.isObroki() ? View.VISIBLE : View.GONE);
             btnObroki.setOnClickListener(v -> {
                 int prostorId = 0;
                 int obratId = globals.getHisObrat();

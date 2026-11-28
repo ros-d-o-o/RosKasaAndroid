@@ -254,11 +254,17 @@
             android:text="Obračun"
             android:textColor="#FFFFFF" />
 
-        <View
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnObroki"
+            style="@style/PosButtonStyle"
             android:layout_width="0dp"
             android:layout_height="50dp"
             android:layout_columnWeight="1"
-            android:layout_gravity="fill" />
+            android:layout_gravity="fill"
+            android:backgroundTint="@color/pos_accent_blue"
+            android:text="Obroki"
+            android:textColor="#FFFFFF"
+            android:visibility="invisible" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnTestTiskanja"

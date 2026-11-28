@@ -3918,8 +3918,12 @@ public class RosKasaSoapClient {
         int tarifaId = (poz.getTarifaId() != null && poz.getTarifaId() > 0) ? poz.getTarifaId() : 40;
         soap.addProperty("TARIFA_ID", tarifaId);
 
-        // _NeNarocaj: v Delphi referenci je true na root pozicijah
-        soap.addProperty("_NeNarocaj", poz.isNeNarocaj());
+        // _NeNarocaj: v Delphi referenci je true na root pozicijah; če je PRINTAMSTORNONAROCILA=D in pozicija brisana, pošlji false
+        boolean neNarocajOut = poz.isNeNarocaj();
+        if (poz.isRowDeleted() && Globals.getInstance().isPrintamStornoNarocila()) {
+            neNarocajOut = false;
+        }
+        soap.addProperty("_NeNarocaj", neNarocajOut);
         soap.addProperty("RowDeleted", poz.isRowDeleted());
 
         if (poz.getBonId() != null && !poz.getBonId().isEmpty()) {
@@ -4832,6 +4836,7 @@ public class RosKasaSoapClient {
 
         SoapSerializationEnvelope envelope = createEnvelope(request);
         HttpTransportSE transport = new HttpTransportSE(formatEndpoint(serverUrl), TIMEOUT_MS);
+        transport.debug = true;
         List<ObrokItem> result = new ArrayList<>();
         transport.call(soapAction, envelope);
         checkResponseFault(envelope, methodName);
@@ -4841,6 +4846,9 @@ public class RosKasaSoapClient {
             if (response.hasProperty("getObrokiResult")) {
                 Object r = response.getProperty("getObrokiResult");
                 if (r instanceof SoapObject) response = (SoapObject) r;
+            } else if (response.hasProperty("GetObrokiResult")) {
+                Object r = response.getProperty("GetObrokiResult");
+                if (r instanceof SoapObject) response = (SoapObject) r;
             }
             Object arrObj = getPropertyObjSafe(response, "Obroki");
             if (arrObj instanceof SoapObject) {
@@ -4848,22 +4856,32 @@ public class RosKasaSoapClient {
                 for (int i = 0; i < arr.getPropertyCount(); i++) {
                     Object o = arr.getProperty(i);
                     if (o instanceof SoapObject) {
-                        SoapObject s = (SoapObject) o;
-                        ObrokItem it = new ObrokItem();
-                        String ime = getPropertyStringSafe(s, "IMEGOSTA");
-                        if (ime != null) it.imeGosta = ime.trim();
-                        String kz = getPropertyStringSafe(s, "KOLICINA_Z");
-                        if (kz != null) { try { it.kolicinaZ = Integer.parseInt(kz.trim()); } catch (Exception ignored) {} }
-                        String kk = getPropertyStringSafe(s, "KOLICINA_K");
-                        if (kk != null) { try { it.kolicinaK = Integer.parseInt(kk.trim()); } catch (Exception ignored) {} }
-                        String kv = getPropertyStringSafe(s, "KOLICINA_V");
-                        if (kv != null) { try { it.kolicinaV = Integer.parseInt(kv.trim()); } catch (Exception ignored) {} }
-                        result.add(it);
+                        result.add(parseObrokSoap((SoapObject) o));
+                    }
+                }
+            } else if (arrObj instanceof java.util.Vector) {
+                java.util.Vector<?> vec = (java.util.Vector<?>) arrObj;
+                for (Object o : vec) {
+                    if (o instanceof SoapObject) {
+                        result.add(parseObrokSoap((SoapObject) o));
                     }
                 }
             }
         }
         return result;
+    }
+
+    private static ObrokItem parseObrokSoap(SoapObject s) {
+        ObrokItem it = new ObrokItem();
+        String ime = getPropertyStringSafe(s, "IMEGOSTA");
+        if (ime != null) it.imeGosta = ime.trim();
+        String kz = getPropertyStringSafe(s, "KOLICINA_Z");
+        if (kz != null) { try { it.kolicinaZ = Integer.parseInt(kz.trim()); } catch (Exception ignored) {} }
+        String kk = getPropertyStringSafe(s, "KOLICINA_K");
+        if (kk != null) { try { it.kolicinaK = Integer.parseInt(kk.trim()); } catch (Exception ignored) {} }
+        String kv = getPropertyStringSafe(s, "KOLICINA_V");
+        if (kv != null) { try { it.kolicinaV = Integer.parseInt(kv.trim()); } catch (Exception ignored) {} }
+        return it;
     }
 
     public static class CrmGostItem {

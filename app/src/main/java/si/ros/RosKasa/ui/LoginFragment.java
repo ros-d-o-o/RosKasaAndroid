@@ -142,10 +142,10 @@ public class LoginFragment extends Fragment {
             binding.containerFirstRun.setVisibility(View.GONE);
             binding.containerRegularLogin.setVisibility(View.VISIBLE);
 
-            boolean isHid = Globals.getInstance().ispHidPrijava();
-            if (isHid) {
+            boolean hidePinLogin = Globals.getInstance().ispHidPrijava() || !Globals.getInstance().isPinLogin();
+            if (hidePinLogin) {
                 binding.layoutPinLogin.setVisibility(View.GONE);
-                binding.tvNfcHint.setVisibility(View.VISIBLE);
+                binding.tvNfcHint.setVisibility(Globals.getInstance().isAndroidNfcIzklop() ? View.GONE : View.VISIBLE);
                 binding.etPinCode.clearFocus();
                 android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager) requireContext().getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
                 if (imm != null) {
@@ -323,7 +323,7 @@ public class LoginFragment extends Fragment {
     }
 
     private void handlePinLogin() {
-        if (Globals.getInstance().ispHidPrijava()) {
+        if (Globals.getInstance().ispHidPrijava() || !Globals.getInstance().isPinLogin()) {
             return;
         }
         String pin = binding.etPinCode.getText().toString().trim();

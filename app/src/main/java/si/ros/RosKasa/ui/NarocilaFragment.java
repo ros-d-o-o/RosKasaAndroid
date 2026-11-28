@@ -614,7 +614,7 @@ public class NarocilaFragment extends Fragment {
             binding.btnPopust.setVisibility(View.VISIBLE);
         } else {
             binding.btnPopust.setText("Popust");
-            binding.btnPopust.setVisibility(View.VISIBLE);
+            binding.btnPopust.setVisibility(g.ispPopust99() ? View.VISIBLE : View.INVISIBLE);
         }
     }
 
@@ -970,8 +970,8 @@ public class NarocilaFragment extends Fragment {
             return;
         }
 
-        // Če ima hitra tipka eksplicitno EP != 1, jo knjižimo neposredno; sicer za lestvične načine prodaje odpremo LestvicaPolnjenjaDialog
-        if (isLestvicaNacinProdaje(nacinProdaje) && Math.abs(keyEp - 1.0) <= 1e-6) {
+        // Če ima hitra tipka eksplicitno EP != 1, jo knjižimo neposredno; sicer za lestvične načine prodaje odpremo LestvicaPolnjenjaDialog (če je LESTVICAEPHT=D)
+        if (Globals.getInstance().isLestvicaEpHt() && isLestvicaNacinProdaje(nacinProdaje) && Math.abs(keyEp - 1.0) <= 1e-6) {
             final int finalNivo4Id = targetNivo4Id;
             final BigDecimal finalBasePrice = basePrice;
             LestvicaPolnjenjaDialog.show(requireContext(), key.title, nacinProdaje, pomPolnjenje, new LestvicaPolnjenjaDialog.OnScaleSelectedListener() {

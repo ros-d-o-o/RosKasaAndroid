@@ -289,7 +289,11 @@ public class MizeFragment extends Fragment {
 
         if (!g.isRajoni() || rajoni.size() <= 1) {
             binding.scrollRajoni.setVisibility(View.GONE);
-            selectedRajon = 0;
+            if (g.isMizeInRacuni() && g.getRajonDefault() > 0) {
+                selectedRajon = g.getRajonDefault();
+            } else {
+                selectedRajon = 0;
+            }
             return;
         }
         binding.scrollRajoni.setVisibility(View.VISIBLE);
@@ -301,7 +305,10 @@ public class MizeFragment extends Fragment {
             addRajonButton("R " + r, r);
         }
 
-        if (g.getSelectedRajon() >= 0 && (g.getSelectedRajon() == 0 || rajoni.contains(g.getSelectedRajon()))) {
+        if (g.isMizeInRacuni() && g.getRajonDefault() > 0 && rajoni.contains(g.getRajonDefault())) {
+            selectedRajon = g.getRajonDefault();
+            g.setSelectedRajon(selectedRajon);
+        } else if (g.getSelectedRajon() >= 0 && (g.getSelectedRajon() == 0 || rajoni.contains(g.getSelectedRajon()))) {
             selectedRajon = g.getSelectedRajon();
         } else if (g.getRajonDefault() > 0 && rajoni.contains(g.getRajonDefault())) {
             selectedRajon = g.getRajonDefault();

@@ -193,20 +193,29 @@ public class PlacilaFragment extends Fragment {
             binding.tvMizaStatus.setText(String.format(Locale.getDefault(), "M: %s  -  Zn: %.2f / Pl: %.2f", markerText, znesekRacuna, totalPlacano));
         }
 
-        if (currentRacun != null && currentRacun.getDnId() != null && !currentRacun.getDnId().trim().isEmpty()) {
-            binding.btnDelovniNalog.setText("DN:\n" + currentRacun.getDnId());
-        } else {
-            binding.btnDelovniNalog.setText("Delovni\nnalog");
+        boolean crmAktiven = Globals.getInstance().isCrmAktiven();
+
+        if (binding.btnDelovniNalog != null) {
+            binding.btnDelovniNalog.setVisibility(crmAktiven ? View.VISIBLE : View.INVISIBLE);
+            if (currentRacun != null && currentRacun.getDnId() != null && !currentRacun.getDnId().trim().isEmpty()) {
+                binding.btnDelovniNalog.setText("DN:\n" + currentRacun.getDnId());
+            } else {
+                binding.btnDelovniNalog.setText("Delovni\nnalog");
+            }
         }
 
         if (binding.btnCrm != null) {
-            boolean crmAllowed = Globals.getInstance().isDovoljeno(si.ros.RosKasa.models.PraviceConsts.SUporabaCRMSistema);
+            boolean crmAllowed = crmAktiven && Globals.getInstance().isDovoljeno(si.ros.RosKasa.models.PraviceConsts.SUporabaCRMSistema);
             binding.btnCrm.setVisibility(crmAllowed ? View.VISIBLE : View.INVISIBLE);
             if (currentRacun != null && currentRacun.getCrmId() != null && !currentRacun.getCrmId().trim().isEmpty()) {
                 binding.btnCrm.setText("CRM:\n" + currentRacun.getCrmId().trim());
             } else {
                 binding.btnCrm.setText("CRM");
             }
+        }
+
+        if (binding.btnPopust != null) {
+            binding.btnPopust.setVisibility(Globals.getInstance().ispPopust99() ? View.VISIBLE : View.INVISIBLE);
         }
 
         if (Globals.getInstance().ispLojalnostPopust() && binding != null && binding.btnPayLoyPopust != null) {
@@ -1463,10 +1472,32 @@ public class PlacilaFragment extends Fragment {
 
     private void renderPaymentButtons() {
         if (binding == null) return;
-        List<NacPlacTp> methods = Globals.getInstance().getCachedPlacila();
-        if (methods == null || methods.isEmpty()) {
+        List<NacPlacTp> rawMethods = Globals.getInstance().getCachedPlacila();
+        if (rawMethods == null || rawMethods.isEmpty()) {
             renderDefaultPaymentButtons();
             return;
+        }
+
+        // Delphi NapolniGumbePlacila filter (PLACILA_FIKSNI_KUPEC):
+        // Če je KKARTICA_KUPECID_ROCNO=0 in KreditnaKarticaPlacilo=D, prikaži le plačila brez KUPEC_ID,
+        // metode 31/29 ali plačila iz PLACILA_FIKSNI_KUPEC (ter nikoli PLACILO_ID=99).
+        Globals g = Globals.getInstance();
+        List<NacPlacTp> methods = new ArrayList<>();
+        boolean filterByKupec = (g.getkKarticaKupecIdRocno() == 0) && g.isKreditnaKarticaPlacilo();
+        for (NacPlacTp np : rawMethods) {
+            if (np == null) continue;
+            int pid = np.getPlaciloId();
+            int met = np.getMetoda();
+            long kupecId = (np.getKupecId() != null) ? np.getKupecId() : 0L;
+            if (filterByKupec) {
+                boolean allowed = (pid != 99 && kupecId == 0L)
+                        || met == 31 || met == 29
+                        || g.isPlaciloFiksniKupec(pid);
+                if (!allowed) continue;
+            } else {
+                if (pid == 99 && met != 31 && met != 29) continue;
+            }
+            methods.add(np);
         }
 
         List<android.widget.Button> buttons = new ArrayList<>();
@@ -1635,10 +1666,15 @@ public class PlacilaFragment extends Fragment {
                     .show();
         });
 
+        binding.btnPopust.setVisibility(Globals.getInstance().ispPopust99() ? View.VISIBLE : View.INVISIBLE);
         binding.btnPopust.setOnClickListener(v -> handlePopust99Click());
         binding.btnOpis.setOnClickListener(v -> handleOpisPartnerja());
+        boolean crmAktivenInit = Globals.getInstance().isCrmAktiven();
+        binding.btnDelovniNalog.setVisibility(crmAktivenInit ? View.VISIBLE : View.INVISIBLE);
         binding.btnDelovniNalog.setOnClickListener(v -> handleDelovniNalog());
         if (binding.btnCrm != null) {
+            boolean crmAllowedInit = crmAktivenInit && Globals.getInstance().isDovoljeno(si.ros.RosKasa.models.PraviceConsts.SUporabaCRMSistema);
+            binding.btnCrm.setVisibility(crmAllowedInit ? View.VISIBLE : View.INVISIBLE);
             binding.btnCrm.setOnClickListener(v -> handleCrmClick());
         }
         binding.btnOpombaRacuna.setOnClickListener(v -> handleOpombaRacuna());
@@ -1648,6 +1684,9 @@ public class PlacilaFragment extends Fragment {
     }
 
     private void handleCrmClick() {
+        if (!Globals.getInstance().isCrmAktiven()) {
+            return;
+        }
         if (currentRacun == null) {
             Toast.makeText(requireContext(), "Ni odprtega računa!", Toast.LENGTH_SHORT).show();
             return;
@@ -1745,8 +1784,8 @@ public class PlacilaFragment extends Fragment {
 
         final int metoda = Globals.getInstance().placilometoda(pl.getPlaciloId());
         final boolean isCardOrPos = (metoda == 14 || pl.getPlaciloId() == 2 || (pl.getMRef() != null && !pl.getMRef().trim().isEmpty()));
-        final boolean isSixTapActive = Globals.getInstance().isSixTap();
-        final boolean isPaytenActive = Globals.getInstance().isPayTenA();
+        final boolean isSixTapActive = Globals.getInstance().isSixTap() && Globals.getInstance().isSixTapStorno();
+        final boolean isPaytenActive = Globals.getInstance().isPayTenA() && Globals.getInstance().isPayTenAStorno();
 
         if (isCardOrPos && (pl.getMRef() == null || pl.getMRef().trim().isEmpty())) {
             // Poskusi pridobiti M_REF iz SLIP_EMA pred stornom

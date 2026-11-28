@@ -87,6 +87,12 @@ public class PrintDataHandler {
                 int konStKopij = printData.getKonStKopij();
                 BluetoothPrintHelper.sendRacIzpisanNaServer(context, racun, textPreviewZaServer, konStKopij);
 
+                // PRINTBREZTISKALNIKA=D ali PRINTOFF=D -> zaključi brez fizičnega Bluetooth izpisa
+                if (globals.isPrintBrezTiskalnika() || globals.isPrintOff()) {
+                    postSuccess(listener, "Račun zaključen (brez tiskanja).", racun.getRacunId());
+                    return;
+                }
+
                 // 2. PREVERJANJE BLUETOOTH DOVOLJENJ (s prikazom sistemskega dialoga, če manjkajo)
                 if (!BluetoothPrintHelper.hasBluetoothPermissions(context)) {
                     Activity act = findActivity(context);
@@ -113,6 +119,12 @@ public class PrintDataHandler {
                     targetPrinterName = prefs.getPrinterRacuni();
                     if (targetPrinterName != null && !targetPrinterName.trim().isEmpty()) {
                         globals.setPrinterRacuni(targetPrinterName.trim());
+                    }
+                }
+                if (targetPrinterName == null || targetPrinterName.trim().isEmpty()) {
+                    String optiPos = globals.getpPrinterBtOptiPos();
+                    if (optiPos != null && !optiPos.trim().isEmpty()) {
+                        targetPrinterName = optiPos.trim();
                     }
                 }
                 if (targetPrinterName == null) targetPrinterName = "";

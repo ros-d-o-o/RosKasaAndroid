@@ -98,25 +98,29 @@ public class RacunPrintBuilder {
         String ddv = globals.getDdvStevilka();
         if (ddv == null || ddv.trim().isEmpty()) ddv = "SI32355058";
 
-        // Podjetje (center + dvojna sirina / krepko, kot v Delphi PrintAll.pas ESCWIDTH2XON)
+        // Podjetje (center + dvojna sirina / krepko ce je BOLDNAZIVPODJETJA=D, kot v Delphi PrintAll.pas)
         preview.append(podjetje).append("\n");
         writeEsc(printStream, globals.getEscAlignCenter());
-        if (globals.getEscWidth2xOn() != null && !globals.getEscWidth2xOn().isEmpty()) {
-            writeEsc(printStream, globals.getEscWidth2xOn());
-        } else {
-            writeEsc(printStream, "\u001B!\u0020"); // ESC ! 32 (double width)
+        if (globals.isBoldNazivPodjetja()) {
+            if (globals.getEscWidth2xOn() != null && !globals.getEscWidth2xOn().isEmpty()) {
+                writeEsc(printStream, globals.getEscWidth2xOn());
+            } else {
+                writeEsc(printStream, "\u001B!\u0020"); // ESC ! 32 (double width)
+            }
+            writeEsc(printStream, globals.getEscBoldOn());
         }
-        writeEsc(printStream, globals.getEscBoldOn());
         try {
             printStream.write(podjetje.getBytes(StandardCharsets.UTF_8));
             printStream.write(0x0A);
         } catch (Exception ignored) {}
-        if (globals.getEscWidth2xOff() != null && !globals.getEscWidth2xOff().isEmpty()) {
-            writeEsc(printStream, globals.getEscWidth2xOff());
-        } else {
-            writeEsc(printStream, "\u001B!\u0000"); // Normal
+        if (globals.isBoldNazivPodjetja()) {
+            if (globals.getEscWidth2xOff() != null && !globals.getEscWidth2xOff().isEmpty()) {
+                writeEsc(printStream, globals.getEscWidth2xOff());
+            } else {
+                writeEsc(printStream, "\u001B!\u0000"); // Normal
+            }
+            writeEsc(printStream, globals.getEscBoldOff());
         }
-        writeEsc(printStream, globals.getEscBoldOff());
 
         if (obratPE != null && !obratPE.trim().isEmpty()) {
             writeLine(preview, printStream, obratPE.trim(), false, false, globals);
@@ -252,6 +256,34 @@ public class RacunPrintBuilder {
             }
             if (!stNarocilnice.isEmpty()) {
                 writeLine(preview, printStream, "Št. naročilnice: " + stNarocilnice, false, false, globals);
+            }
+            // Faktura podatki in klavzula (RACUNISOLAHKOFAKTURE=D, Delphi PrintAll.pas)
+            if (globals.isRacuniSoLahkoFakture()) {
+                int dniVal = globals.getStdNiValuta();
+                int fakPartnerId = (racun.getPartnerId() != null) ? racun.getPartnerId() : 0;
+                if (racun.getRacPlaci() != null) {
+                    for (PlaciloTp pl : racun.getRacPlaci()) {
+                        if (pl != null && !pl.isRowDeleted() && pl.getPartnerId() != null && pl.getPartnerId() > 0) {
+                            fakPartnerId = pl.getPartnerId();
+                            break;
+                        }
+                    }
+                }
+                if (dniVal > 0 || (globals.getKlavzulaFaktura() != null && !globals.getKlavzulaFaktura().trim().isEmpty())) {
+                    writeLine(preview, printStream, "Datum storitve: " + datumStr, false, false, globals);
+                    if (dniVal > 0) {
+                        java.util.Calendar calVal = java.util.Calendar.getInstance();
+                        calVal.setTime(docDate);
+                        calVal.add(java.util.Calendar.DAY_OF_MONTH, dniVal);
+                        writeLine(preview, printStream, "Datum valute: " + sdfDate.format(calVal.getTime()), false, false, globals);
+                    }
+                    if (fakPartnerId > 0) {
+                        writeLine(preview, printStream, "Sklic na: " + racun.getRacunId() + "-" + fakPartnerId, false, false, globals);
+                    }
+                    if (globals.getKlavzulaFaktura() != null && !globals.getKlavzulaFaktura().trim().isEmpty()) {
+                        writeWrappedLine(preview, printStream, globals.getKlavzulaFaktura().trim(), width, globals);
+                    }
+                }
             }
         }
 
@@ -500,8 +532,10 @@ public class RacunPrintBuilder {
                     needsSignature = true;
                 }
 
-                // Če je dobavnica ali nepogodbeni kupec -> zahteva podpis
-                if (plNaziv.toUpperCase().contains("DOBAVNICA") || plNaziv.toUpperCase().contains("SOBA") || (pl.getPartnerId() != null && pl.getPartnerId() > 0)) {
+                // Če je dobavnica, nepogodbeni kupec ali PLACILAPODPIS -> zahteva podpis
+                if (plNaziv.toUpperCase().contains("DOBAVNICA") || plNaziv.toUpperCase().contains("SOBA")
+                        || (pl.getPartnerId() != null && pl.getPartnerId() > 0)
+                        || (globals.getPlacilaPodpisId() != null && globals.getPlacilaPodpisId().contains(pl.getPlaciloId()))) {
                     needsSignature = true;
                 }
             }
@@ -520,6 +554,7 @@ public class RacunPrintBuilder {
         writeLine(preview, printStream, formatTaxHeader(width), false, false, globals);
         writeLine(preview, printStream, makeDashes(width), false, false, globals);
 
+        boolean hasDavek0 = false;
         for (DavcnaPostavka dp : davkiMap.values()) {
             BigDecimal sto = BigDecimal.valueOf(dp.stopnja);
             if (sto.compareTo(BigDecimal.ZERO) > 0) {
@@ -528,10 +563,15 @@ public class RacunPrintBuilder {
                 dp.osnova = dp.znesek.divide(divisor, 2, RoundingMode.HALF_UP);
                 dp.ddv = dp.znesek.subtract(dp.osnova);
             } else {
+                hasDavek0 = true;
                 dp.osnova = dp.znesek;
                 dp.ddv = BigDecimal.ZERO;
             }
             writeLine(preview, printStream, formatTaxRow(dp.stopnja, dp.osnova, dp.ddv, dp.znesek, width), false, false, globals);
+        }
+        if (hasDavek0 && globals.getKlavzulaFakturaDavek0() != null && !globals.getKlavzulaFakturaDavek0().trim().isEmpty()) {
+            writeBlankLine(preview, printStream);
+            writeWrappedLine(preview, printStream, globals.getKlavzulaFakturaDavek0().trim(), width, globals);
         }
 
         // 8. FURS FISKALIZACIJA (ZOI, EOR, QR KODA)
@@ -581,10 +621,24 @@ public class RacunPrintBuilder {
             writeLine(preview, printStream, makeDashes(width), false, false, globals);
         }
 
+        if (globals.isIzpisOpombaRacun() && racun.getOpomba() != null && !racun.getOpomba().trim().isEmpty()) {
+            writeBlankLine(preview, printStream);
+            writeLine(preview, printStream, "Opomba:", false, false, globals);
+            writeWrappedLine(preview, printStream, racun.getOpomba().trim(), width, globals);
+        }
+
         writeBlankLine(preview, printStream);
         String stregel = globals.getNazivStregelVasJe();
         if (stregel != null && !stregel.trim().isEmpty()) {
-            writeLine(preview, printStream, stregel.trim(), false, false, globals);
+            String stregelOut = stregel.trim();
+            if (globals.isTiskanjeInicialke() && globals.getTekocaOsebaNaziv() != null && !globals.getTekocaOsebaNaziv().trim().isEmpty()) {
+                StringBuilder initSb = new StringBuilder();
+                for (String part : globals.getTekocaOsebaNaziv().trim().split("\\s+")) {
+                    if (!part.isEmpty()) initSb.append(Character.toUpperCase(part.charAt(0)));
+                }
+                stregelOut = stregelOut + " " + globals.getTekocaOsebaId() + " " + initSb.toString();
+            }
+            writeLine(preview, printStream, stregelOut, false, false, globals);
         }
 
         if (globals.getNazivZahvala1() != null && !globals.getNazivZahvala1().trim().isEmpty()) {
@@ -614,7 +668,8 @@ public class RacunPrintBuilder {
         }
 
         // 10. POS TERMINAL SLIP (Ema2 / Worldline) - ČISTO NA KONCU RAČUNA
-        if (printData != null && !printData.getSlipString().isEmpty()) {
+        boolean allowSlip = !globals.isSixTap() || globals.isSixTapPrint() || globals.isPrintamSlipNaRacun();
+        if (allowSlip && printData != null && !printData.getSlipString().isEmpty()) {
             boolean hasCardPayment = false;
             if (racun != null && racun.getRacPlaci() != null) {
                 for (PlaciloTp pl : racun.getRacPlaci()) {
@@ -671,7 +726,7 @@ public class RacunPrintBuilder {
         try {
             if (center && g.getEscAlignCenter() != null && !g.getEscAlignCenter().isEmpty()) {
                 writeEsc(printStream, g.getEscAlignCenter());
-            } else if (g.getEscAlignLeft() != null && !g.getEscAlignLeft().isEmpty()) {
+            } else if (g.isPrintAlignLeft() && g.getEscAlignLeft() != null && !g.getEscAlignLeft().isEmpty()) {
                 writeEsc(printStream, g.getEscAlignLeft());
             }
 

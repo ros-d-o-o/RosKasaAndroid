@@ -240,7 +240,7 @@ public class Globals {
     private boolean editKolicinaAdd = false;
     private boolean pluAktiven = false;
     private boolean podatkiNaNapravi = false;
-    private boolean izpisOpombaRacun = false;
+    private boolean izpisOpombaRacun = true;
     private boolean zamenjavaMarkerMize = false;
     private boolean opombeTabelaOff = false;
     private boolean zamenjavaMarkerEdit = false;
@@ -251,7 +251,7 @@ public class Globals {
     private boolean printamStornoNarocila = false;
     private boolean mizeInRacuni = false;
     private boolean printNarocilaLokalno = false;
-    private boolean lestvicaEpHt = false;
+    private boolean lestvicaEpHt = true;
     private boolean lestvicaEp = false;
     private boolean dnCenik = false;
     private boolean cena0Cenik = false;
@@ -296,7 +296,7 @@ public class Globals {
     private boolean petekWend = false;
     private boolean turBoniAktivni = false;
     private boolean tbDonatorOn = false;
-    private boolean boldNazivPodjetja = false;
+    private boolean boldNazivPodjetja = true;
     private boolean fiskalnoEnako = true;
     private String turBoniNivo1Ok = "";
     private List<Integer> turBoniNivo1Dovoljeni = new ArrayList<>();
@@ -306,7 +306,7 @@ public class Globals {
     private int boniVkDolzina = 0;
     private int boniIdDolzina = 0;
     private String placilaNizPogoj = "";
-    private int maxIzpisovRacuna = 0;
+    private int maxIzpisovRacuna = 1;
     private int intervalIzpisani = 0;
     private String cenaPolnjenje = "";
     private String hisObrati = "";
@@ -1905,6 +1905,14 @@ public class Globals {
                 cachedPlacila.add(kk);
             }
         }
+
+        if (sortPlacila) {
+            cachedPlacila.sort((a, b) -> {
+                String na = (a != null && a.getNaziv() != null) ? a.getNaziv() : "";
+                String nb = (b != null && b.getNaziv() != null) ? b.getNaziv() : "";
+                return na.compareToIgnoreCase(nb);
+            });
+        }
     }
 
     public synchronized int placilometoda(int placiloId) {
@@ -2449,10 +2457,25 @@ public class Globals {
             BigDecimal pEp = (p.getEnotaProdajeId() != null && p.getEnotaProdajeId().compareTo(BigDecimal.ZERO) > 0) ? p.getEnotaProdajeId() : BigDecimal.ONE;
             BigDecimal polnaVrednost = p.getCena().multiply(pKol).multiply(pEp).setScale(2, java.math.RoundingMode.HALF_UP);
 
+            BigDecimal postojeciPopust = p.getZnesekPopust() != null ? p.getZnesekPopust() : BigDecimal.ZERO;
             BigDecimal vrsticaPopust = BigDecimal.ZERO;
+            BigDecimal noviZnesekPopust = postojeciPopust;
             if (procent != null && procent.compareTo(BigDecimal.ZERO) > 0) {
-                vrsticaPopust = polnaVrednost.multiply(procent).divide(BigDecimal.valueOf(100), 2, java.math.RoundingMode.HALF_UP);
-                p.setCenaNabavna(p.getCenaNabavna() != null ? p.getCenaNabavna().add(procent) : procent);
+                if (popust99Proporcialno) {
+                    // Delphi PopustNaRacun (POPUST99PROPORCIALNO=D): osnova = ZNESEK - ZNESEK_POPUST
+                    BigDecimal osnova = polnaVrednost.subtract(postojeciPopust);
+                    if (osnova.compareTo(BigDecimal.ZERO) < 0) osnova = BigDecimal.ZERO;
+                    vrsticaPopust = osnova.multiply(procent).divide(BigDecimal.valueOf(100), 2, java.math.RoundingMode.HALF_UP);
+                    noviZnesekPopust = postojeciPopust.add(vrsticaPopust);
+                    if (polnaVrednost.compareTo(BigDecimal.ZERO) > 0) {
+                        BigDecimal pomProcent = vrsticaPopust.multiply(BigDecimal.valueOf(100)).divide(polnaVrednost, 2, java.math.RoundingMode.HALF_UP);
+                        p.setCenaNabavna(p.getCenaNabavna() != null ? p.getCenaNabavna().add(pomProcent) : pomProcent);
+                    }
+                } else {
+                    vrsticaPopust = polnaVrednost.multiply(procent).divide(BigDecimal.valueOf(100), 2, java.math.RoundingMode.HALF_UP);
+                    noviZnesekPopust = postojeciPopust.add(vrsticaPopust);
+                    p.setCenaNabavna(p.getCenaNabavna() != null ? p.getCenaNabavna().add(procent) : procent);
+                }
             } else if (znesek != null && znesek.compareTo(BigDecimal.ZERO) > 0) {
                 if (i == aktivne.size() - 1) {
                     vrsticaPopust = preostaliZnesekPopusta;
@@ -2466,19 +2489,20 @@ public class Globals {
                     vrsticaPopust = polnaVrednost;
                 }
                 preostaliZnesekPopusta = preostaliZnesekPopusta.subtract(vrsticaPopust);
+                noviZnesekPopust = postojeciPopust.add(vrsticaPopust);
                 if (polnaVrednost.compareTo(BigDecimal.ZERO) > 0 && vrsticaPopust.compareTo(BigDecimal.ZERO) > 0) {
                     BigDecimal eqProc = vrsticaPopust.multiply(BigDecimal.valueOf(100)).divide(polnaVrednost, 2, java.math.RoundingMode.HALF_UP);
                     p.setCenaNabavna(eqProc);
                 }
             }
 
-            p.setZnesekPopust(vrsticaPopust);
+            p.setZnesekPopust(noviZnesekPopust);
             // ZNESEK ostane polnaVrednost (kolicina * ep * cena), popust pa je zabelezen v ZNESEK_POPUST in CENA_NABAVNA.
             p.setZnesek(polnaVrednost);
 
             // Neto izračun davka (od bruto - popust - lojalnost)
             BigDecimal loj = p.getZnesekLojalnost() != null ? p.getZnesekLojalnost().abs() : BigDecimal.ZERO;
-            BigDecimal neto = polnaVrednost.subtract(vrsticaPopust).subtract(loj);
+            BigDecimal neto = polnaVrednost.subtract(noviZnesekPopust).subtract(loj);
             if (p.getStopnjaDavka() > 0 && neto.compareTo(BigDecimal.ZERO) > 0) {
                 double davekProc = p.getStopnjaDavka();
                 BigDecimal zd = neto.multiply(BigDecimal.valueOf(davekProc)).divide(BigDecimal.valueOf(100.0 + davekProc), 4, java.math.RoundingMode.HALF_UP);

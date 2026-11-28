@@ -291,10 +291,15 @@ public class RacpozicEditDialog {
             } catch (Exception ignored) {}
         });
 
-        // Gumb za izbiro opombe iz šifranta getDodatki
-        btnIzberiOpombo.setOnClickListener(v -> {
-            prikaziDodatkePicker(context, etOpomba);
-        });
+        // Gumb za izbiro opombe iz šifranta getDodatki (OPOMBETABELAOFF=D skrije seznam opomb)
+        if (Globals.getInstance().isOpombeTabelaOff()) {
+            btnIzberiOpombo.setVisibility(View.GONE);
+        } else {
+            btnIzberiOpombo.setVisibility(View.VISIBLE);
+            btnIzberiOpombo.setOnClickListener(v -> {
+                prikaziDodatkePicker(context, etOpomba);
+            });
+        }
 
         // Gumb za prikaz recepture (getReceptura) ali sestavin paketa
         if (btnReceptura != null) {

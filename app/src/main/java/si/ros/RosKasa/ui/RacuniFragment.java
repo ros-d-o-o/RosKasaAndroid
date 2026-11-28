@@ -193,6 +193,8 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
 
         binding.btnInkaso.setOnClickListener(v -> izvediPrintInkaso());
         binding.btnObracun.setOnClickListener(v -> izvediObracun());
+        binding.btnObroki.setVisibility(Globals.getInstance().isObroki() ? View.VISIBLE : View.INVISIBLE);
+        binding.btnObroki.setOnClickListener(v -> prikaziObrokeDialog());
         binding.btnZdruzi.setOnClickListener(v -> izvediZdruziRacune());
         binding.btnDeli.setOnClickListener(v -> izvediSplitRacuna());
         binding.btnZamenjajMarker.setOnClickListener(v -> izvediZamenjajMarker());
@@ -764,8 +766,10 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
             final RacunTp r = racunHolder[0];
             Globals.getInstance().vpisiKronologijoDebugL1("IzpisRacuna sprožen (predogled) R:" + r.getRacunId()
                     + " status=" + r.getStatus() + " zn=" + r.getZnesek() + " stornoId=" + r.getStornoRacunId());
-            if (r.getStatus() >= 2 && !Globals.getInstance().isDovoljeno(PraviceConsts.SLahkoPonovnoIzpiseRacun)) {
-                Globals.getInstance().vpisiKronologijoDebugL1("IzpisRacuna BLOKIRAN R:" + r.getRacunId() + " razlog=ni pravice SLahkoPonovnoIzpiseRacun");
+            int maxIzpisov = Math.max(1, Globals.getInstance().getMaxIzpisovRacuna());
+            int zeIzpisanih = (r.getStKopij() != null && r.getStKopij() > 0) ? r.getStKopij() : 1;
+            if (r.getStatus() >= 2 && zeIzpisanih >= maxIzpisov && !Globals.getInstance().isDovoljeno(PraviceConsts.SLahkoPonovnoIzpiseRacun)) {
+                Globals.getInstance().vpisiKronologijoDebugL1("IzpisRacuna BLOKIRAN R:" + r.getRacunId() + " razlog=ni pravice SLahkoPonovnoIzpiseRacun (kopije=" + zeIzpisanih + "/" + maxIzpisov + ")");
                 Toast.makeText(requireContext(), "Nimate pravice za ponovni izpis računa!", Toast.LENGTH_LONG).show();
                 return;
             }
@@ -1402,9 +1406,152 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
 
 
 
+    private void prikaziObrokeDialog() {
+        Globals g = Globals.getInstance();
+        if (!g.isObroki()) return;
+
+        android.widget.LinearLayout layout = new android.widget.LinearLayout(requireContext());
+        layout.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        layout.setPadding(pad, pad, pad, pad);
+
+        android.widget.EditText etSoba = new android.widget.EditText(requireContext());
+        etSoba.setHint("Številka sobe ali priimek");
+        etSoba.setSingleLine(true);
+        layout.addView(etSoba);
+
+        android.widget.Button btnIsci = new android.widget.Button(requireContext());
+        btnIsci.setText("Prikaži obroke");
+        layout.addView(btnIsci);
+
+        android.widget.ScrollView scroll = new android.widget.ScrollView(requireContext());
+        android.widget.TextView tvRezultat = new android.widget.TextView(requireContext());
+        tvRezultat.setTextSize(15);
+        tvRezultat.setPadding(0, pad / 2, 0, 0);
+        tvRezultat.setText("Vnesite številko sobe ali priimek in pritisnite Prikaži obroke.");
+        scroll.addView(tvRezultat);
+        layout.addView(scroll);
+
+        Runnable doSearch = () -> {
+            String raw = etSoba.getText() != null ? etSoba.getText().toString().trim() : "";
+            if (raw.isEmpty()) {
+                Toast.makeText(requireContext(), "Vnesite številko sobe ali priimek!", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            tvRezultat.setText("Iščem sobo in obroke za: " + raw + "...");
+            btnIsci.setEnabled(false);
+
+            executor.execute(() -> {
+                try {
+                    String serverUrl = prefs.getServerUrl();
+                    String token = prefs.getToken();
+                    String todayIso = new SimpleDateFormat("yyyy-MM-dd'T'00:00:00", Locale.US).format(new java.util.Date());
+
+                    // 1. Skladno z Delphi TfrmSobe: najprej poišči sobo prek getKartprij, da dobimo točen OBRAT_ID (izbranobrat) in PROSTOR_ID
+                    java.util.LinkedHashMap<String, int[]> roomTargets = new java.util.LinkedHashMap<>();
+                    java.util.Map<String, String> roomLabels = new java.util.HashMap<>();
+                    try {
+                        List<si.ros.RosKasa.models.KartprijTp> kartList = RosKasaSoapClient.getKartprij(
+                                serverUrl, token, raw, g.getHisObrat(), g.getHisDestinacija(), g.getHisObrati(), false);
+                        if (kartList != null) {
+                            for (si.ros.RosKasa.models.KartprijTp kp : kartList) {
+                                if (kp != null && kp.getProstorId() > 0 && kp.getObratId() > 0) {
+                                    String rk = kp.getObratId() + "_" + kp.getProstorId();
+                                    if (!roomTargets.containsKey(rk)) {
+                                        roomTargets.put(rk, new int[]{kp.getObratId(), kp.getProstorId()});
+                                        String obNaz = (kp.getObratNaziv() != null && !kp.getObratNaziv().trim().isEmpty())
+                                                ? (" (" + kp.getObratNaziv().trim() + ")") : (" (obrat " + kp.getObratId() + ")");
+                                        roomLabels.put(rk, "Soba " + kp.getProstorId() + obNaz);
+                                    }
+                                }
+                            }
+                        }
+                    } catch (Exception ignored) {}
+
+                    // 2. Fallback: če getKartprij ni vrnil sobe in je vnos številka, poskusi HIS_OBRAT + vse obrate iz HISOBRATI
+                    if (roomTargets.isEmpty()) {
+                        int parsedProstor = 0;
+                        try { parsedProstor = Integer.parseInt(raw); } catch (Exception ignored) {}
+                        if (parsedProstor > 0) {
+                            java.util.LinkedHashSet<Integer> obratIds = new java.util.LinkedHashSet<>();
+                            if (g.getHisObrat() > 0) obratIds.add(g.getHisObrat());
+                            if (g.getHisObrati() != null && !g.getHisObrati().trim().isEmpty()) {
+                                for (String part : g.getHisObrati().split("[,;\\s]+")) {
+                                    try {
+                                        int oid = Integer.parseInt(part.trim());
+                                        if (oid > 0) obratIds.add(oid);
+                                    } catch (Exception ignored) {}
+                                }
+                            }
+                            if (obratIds.isEmpty()) obratIds.add(0);
+                            for (Integer oid : obratIds) {
+                                String rk = oid + "_" + parsedProstor;
+                                roomTargets.put(rk, new int[]{oid, parsedProstor});
+                                roomLabels.put(rk, "Soba " + parsedProstor + (oid > 0 ? " (obrat " + oid + ")" : ""));
+                            }
+                        }
+                    }
+
+                    StringBuilder sb = new StringBuilder();
+                    int totalFound = 0;
+                    for (java.util.Map.Entry<String, int[]> entry : roomTargets.entrySet()) {
+                        int oid = entry.getValue()[0];
+                        int pid = entry.getValue()[1];
+                        List<RosKasaSoapClient.ObrokItem> obroki = RosKasaSoapClient.getObroki(
+                                serverUrl, token, oid, pid, todayIso);
+                        if (obroki != null && !obroki.isEmpty()) {
+                            totalFound += obroki.size();
+                            if (roomTargets.size() > 1) {
+                                sb.append("=== ").append(roomLabels.get(entry.getKey())).append(" ===\n");
+                            }
+                            for (RosKasaSoapClient.ObrokItem o : obroki) {
+                                String ime = (o.imeGosta != null && !o.imeGosta.isEmpty()) ? o.imeGosta : "Gost";
+                                sb.append(ime).append(":\n")
+                                  .append("  Zajtrk: ").append(o.kolicinaZ)
+                                  .append("  |  Kosilo: ").append(o.kolicinaK)
+                                  .append("  |  Večerja: ").append(o.kolicinaV)
+                                  .append("\n\n");
+                            }
+                        }
+                    }
+
+                    final int finalTotal = totalFound;
+                    final String finalText = sb.toString().trim();
+                    mainHandler.post(() -> {
+                        btnIsci.setEnabled(true);
+                        if (finalTotal == 0) {
+                            tvRezultat.setText("Za vnos \"" + raw + "\" danes ni zabeleženih obrokov.");
+                        } else {
+                            tvRezultat.setText(finalText);
+                        }
+                    });
+                } catch (Exception e) {
+                    mainHandler.post(() -> {
+                        btnIsci.setEnabled(true);
+                        tvRezultat.setText("Napaka pri pridobivanju obrokov: " + e.getMessage());
+                    });
+                }
+            });
+        };
+
+        btnIsci.setOnClickListener(v -> doSearch.run());
+        etSoba.setOnEditorActionListener((v, actionId, event) -> {
+            doSearch.run();
+            return true;
+        });
+
+        new androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                .setTitle("Obroki gostov")
+                .setView(layout)
+                .setPositiveButton("Zapri", null)
+                .show();
+    }
+
     private void izvediPrintInkaso() {
         Globals g = Globals.getInstance();
-        if (!g.isDovoljeno(PraviceConsts.SIzvedeKompletenFinancniPregled) && !g.isDovoljeno(PraviceConsts.SIzvedeFinancniPregled)) {
+        if (!g.isDovoljeno(PraviceConsts.SIzvedeKompletenFinancniPregled)
+                && !g.isDovoljeno(PraviceConsts.SIzvedeFinancniPregled)
+                && !g.isInkasoAnalitika()) {
             Toast.makeText(requireContext(), "Nimate pravice za izpis inkasa!", Toast.LENGTH_SHORT).show();
             return;
         }
