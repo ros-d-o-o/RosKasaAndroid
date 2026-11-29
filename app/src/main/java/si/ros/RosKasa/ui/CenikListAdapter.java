@@ -56,19 +56,49 @@ public class CenikListAdapter extends RecyclerView.Adapter<CenikListAdapter.View
 
         public void updateCenaForCurrentState() {
             si.ros.RosKasa.Globals g = si.ros.RosKasa.Globals.getInstance();
-            if (g.isCena2Aktivna()) {
-                if (g.getModelCena2() == 2) {
-                    this.cena = this.cena2 != null ? this.cena2 : BigDecimal.ZERO;
-                } else {
-                    if (this.cena2 != null && this.cena2.compareTo(BigDecimal.ZERO) != 0) {
-                        this.cena = this.cena2;
-                    } else {
-                        this.cena = this.cena1 != null ? this.cena1 : BigDecimal.ZERO;
-                    }
-                }
+            // Delphi (09.07.2024): if CENA2AKTIVNA and (Cena2 <> 0) then INICENA := Cena2 else INICENA := Cena
+            if (g.isCena2Aktivna() && this.cena2 != null && this.cena2.compareTo(BigDecimal.ZERO) != 0) {
+                this.cena = this.cena2;
             } else {
                 this.cena = this.cena1 != null ? this.cena1 : BigDecimal.ZERO;
             }
+        }
+
+        /**
+         * Delphi logika za vključitev artikla v cenik (Dalje):
+         * - INICENA = (CENA2AKTIVNA and Cena2 <> 0) ? Cena2 : Cena1
+         * - if CENA2AKTIVNA and (MODELCENA2=2) and (INICENA<>0) then Dalje:=True
+         * - if not CENA2AKTIVNA and ((INICENA<>0) or CENA0DOVOLJENA) then Dalje:=True
+         * - if CENA2AKTIVNA and (MODELCENA2=1) and ((INICENA<>0) or CENA0DOVOLJENA) then Dalje:=True
+         * - if not CENA0CENIK and (INICENA=0) then Dalje:=False
+         * - if NIMOZNAIZBIRA or STANDARD='SKRIJ' then Dalje:=False
+         */
+        public boolean isAllowedInCenik() {
+            if (this.niMoznaIzbira || "SKRIJ".equalsIgnoreCase(this.standard)) {
+                return false;
+            }
+            updateCenaForCurrentState();
+            si.ros.RosKasa.Globals g = si.ros.RosKasa.Globals.getInstance();
+            boolean cena2Aktivna = g.isCena2Aktivna();
+            int modelCena2 = g.getModelCena2();
+            boolean cena0Dovoljena = g.isCena0Dovoljena();
+            boolean cena0Cenik = g.isCena0Cenik();
+            boolean isCenaZero = (this.cena == null || this.cena.compareTo(BigDecimal.ZERO) == 0);
+
+            boolean dalje = false;
+            if (cena2Aktivna && modelCena2 == 2 && !isCenaZero) {
+                dalje = true;
+            }
+            if (!cena2Aktivna && (!isCenaZero || cena0Dovoljena)) {
+                dalje = true;
+            }
+            if (cena2Aktivna && modelCena2 == 1 && (!isCenaZero || cena0Dovoljena)) {
+                dalje = true;
+            }
+            if (!cena0Cenik && isCenaZero) {
+                dalje = false;
+            }
+            return dalje;
         }
 
         public String getFormattedNaziv() {

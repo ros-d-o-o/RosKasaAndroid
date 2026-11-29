@@ -89,7 +89,7 @@
             android:layout_height="wrap_content"
             android:columnCount="5"
             android:rowCount="3"
-            android:alignmentMode="alignBounds"
+            android:alignmentMode="alignMargins"
             android:useDefaultMargins="false">
 
             <!-- Vrstica 1 -->
@@ -276,7 +276,7 @@
             android:layout_height="wrap_content"
             android:columnCount="5"
             android:rowCount="1"
-            android:alignmentMode="alignBounds"
+            android:alignmentMode="alignMargins"
             android:useDefaultMargins="false">
 
             <com.google.android.material.button.MaterialButton

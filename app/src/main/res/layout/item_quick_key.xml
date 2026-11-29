@@ -14,7 +14,7 @@
     android:insetBottom="0dp"
     android:gravity="center"
     android:includeFontPadding="false"
-    android:textSize="11.5sp"
+    android:textSize="13.5sp"
     android:maxLines="3"
     android:ellipsize="end"
     android:textColor="#FFFFFF" />

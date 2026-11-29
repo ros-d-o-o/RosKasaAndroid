@@ -173,6 +173,7 @@ public class NarocilaFragment extends Fragment {
             }
         });
         quickKeyAdapter.setMaxKeys(maxKeys);
+        quickKeyAdapter.setSpanCount(spanCount);
 
         binding.rvQuickKeys.setLayoutManager(new GridLayoutManager(requireContext(), spanCount));
         binding.rvQuickKeys.setAdapter(quickKeyAdapter);
@@ -621,21 +622,59 @@ public class NarocilaFragment extends Fragment {
     public void updatePreklopiCenikButtonState() {
         if (binding == null) return;
         Globals g = Globals.getInstance();
-        if (g.isCena2Aktivna()) {
-            binding.btnPreklopiCenik.setText("CENA 2");
-        } else {
-            binding.btnPreklopiCenik.setText("PREKLOPI\nCENIK");
+        if (g.isCena2PreklopOff()) {
+            // CENA2PREKLOPOFF: tipka preklopi cenik ni vidna v naročilih (INVISIBLE ohrani 3x5 GridLayout)
+            binding.btnPreklopiCenik.setVisibility(View.INVISIBLE);
+            binding.btnPreklopiCenik.setEnabled(false);
+            return;
         }
 
-        boolean enablePreklop = true;
-        if (g.isCena2PreklopOff()) {
-            enablePreklop = false;
-        } else if (!g.isLahkoPreklopiCenik()) {
-            enablePreklop = false;
-        } else if (cena2LockedByHolidayOrWeekend) {
-            enablePreklop = false;
+        binding.btnPreklopiCenik.setVisibility(View.VISIBLE);
+        if (g.isCena2Aktivna()) {
+            binding.btnPreklopiCenik.setText("CENA 2");
+            binding.btnPreklopiCenik.setBackgroundTintList(
+                    android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#E65100"))
+            );
+        } else {
+            binding.btnPreklopiCenik.setText("PREKLOPI\nCENIK");
+            if (getContext() != null) {
+                binding.btnPreklopiCenik.setBackgroundTintList(
+                        androidx.core.content.ContextCompat.getColorStateList(requireContext(), si.ros.RosKasa.R.color.pos_btn_normal)
+                );
+            }
         }
+
+        boolean enablePreklop = g.isLahkoPreklopiCenik() && !cena2LockedByHolidayOrWeekend;
         binding.btnPreklopiCenik.setEnabled(enablePreklop);
+    }
+
+    /**
+     * Metoda za tipko "PREKLOPI CENIK" v naročilih: preklaplja med CENA 1 in CENA 2 (CENA2AKTIVNA),
+     * zapiše kronologijo, posodobi stanje tipke ter ponovno filtrira/osveži cenik in hitre tipke.
+     */
+    public void preklopiCenik() {
+        if (binding == null) return;
+        Globals g = Globals.getInstance();
+        if (g.isCena2PreklopOff() || cena2LockedByHolidayOrWeekend) {
+            Toast.makeText(requireContext(), "Preklop cenika ni dovoljen (CENA2PREKLOPOFF)!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!g.isLahkoPreklopiCenik()) {
+            Toast.makeText(requireContext(), "Preklop cenika ni dovoljen!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        boolean novaCena2State = !g.isCena2Aktivna();
+        g.setCena2Aktivna(novaCena2State);
+
+        if (novaCena2State) {
+            g.vpisiKronologijo("Preklop cenika na cena2!");
+        } else {
+            g.vpisiKronologijo("Preklop cenika na cena!");
+        }
+
+        updatePreklopiCenikButtonState();
+        osveziCenePoPreklopu();
     }
 
     public void cena2VikendPrazniki() {
@@ -698,15 +737,30 @@ public class NarocilaFragment extends Fragment {
     }
 
     private void osveziCenePoPreklopu() {
-        if (Globals.getInstance().hasCachedCenik()) {
-            for (CenikListAdapter.CenikItem ci : Globals.getInstance().getCachedCenik()) {
+        Globals g = Globals.getInstance();
+        g.invalidateSortedCenikCache();
+        if (g.hasCachedCenik()) {
+            List<CenikListAdapter.CenikItem> rawCenik = g.getCachedCenik();
+            for (CenikListAdapter.CenikItem ci : rawCenik) {
                 if (ci != null) ci.updateCenaForCurrentState();
             }
+            List<CenikListAdapter.CenikItem> sorted = processAndSortCenikItems(rawCenik);
+            g.setCachedSortedCenik(sorted, g.isCena2Aktivna(), g.isCena0Cenik());
+            cenikItems.clear();
+            cenikItems.addAll(sorted);
+            cenikListAdapter.setItems(cenikItems);
+            if (binding != null && binding.etSearchCenik != null && binding.etSearchCenik.getText() != null) {
+                String q = binding.etSearchCenik.getText().toString();
+                if (!q.isEmpty()) {
+                    cenikListAdapter.filter(q);
+                }
+            }
+        } else {
+            for (CenikListAdapter.CenikItem ci : cenikItems) {
+                if (ci != null) ci.updateCenaForCurrentState();
+            }
+            cenikListAdapter.notifyDataSetChanged();
         }
-        for (CenikListAdapter.CenikItem ci : cenikItems) {
-            if (ci != null) ci.updateCenaForCurrentState();
-        }
-        cenikListAdapter.notifyDataSetChanged();
         displayQuickKeysForGroup(currentSkupinaId);
     }
 
@@ -725,8 +779,9 @@ public class NarocilaFragment extends Fragment {
         }
 
         cenikItems.clear();
-        int stroskovnoId = prefs.getHisObrat();
-        if (stroskovnoId == 0) stroskovnoId = 0;
+        int stroskovnoId = (g.getTocilnicaId() != null && g.getTocilnicaId() > 0)
+                ? g.getTocilnicaId()
+                : (prefs.getTocilnicaId() > 0 ? prefs.getTocilnicaId() : prefs.getHisObrat());
 
         final int finalStroskovnoId = stroskovnoId;
 
@@ -793,17 +848,10 @@ public class NarocilaFragment extends Fragment {
         List<CenikListAdapter.CenikItem> list = new ArrayList<>();
         if (inputList == null) return list;
 
-        boolean allowCena0 = Globals.getInstance().isCena0Cenik();
-
         for (CenikListAdapter.CenikItem item : inputList) {
             if (item == null) continue;
-            // STANDARD = 'SKRIJ' (NIMOZNAIZBIRA)
-            if (item.niMoznaIzbira || "SKRIJ".equalsIgnoreCase(item.standard)) {
-                continue;
-            }
-            item.updateCenaForCurrentState();
-            // Preskoči artikle s ceno 0 če CENA0CENIK = false (default)
-            if (!allowCena0 && item.cena != null && item.cena.compareTo(BigDecimal.ZERO) == 0) {
+            // Delphi Dalje logika (CENA2AKTIVNA, MODELCENA2, CENA0DOVOLJENA, CENA0CENIK, NIMOZNAIZBIRA)
+            if (!item.isAllowedInCenik()) {
                 continue;
             }
             list.add(item);
@@ -1265,14 +1313,8 @@ public class NarocilaFragment extends Fragment {
             CenikVrVrTp comp = components.get(i);
             BigDecimal compBase = g.findDnCena(currentRacun.getDnId(), comp.getNivo4Id());
             if (compBase == null) {
-                if (g.isCena2Aktivna()) {
-                    if (g.getModelCena2() == 2) {
-                        compBase = comp.getCena2() != null ? comp.getCena2() : BigDecimal.ZERO;
-                    } else {
-                        compBase = (comp.getCena2() != null && comp.getCena2().compareTo(BigDecimal.ZERO) != 0)
-                                ? comp.getCena2()
-                                : (comp.getCena1() != null ? comp.getCena1() : BigDecimal.ZERO);
-                    }
+                if (g.isCena2Aktivna() && comp.getCena2() != null && comp.getCena2().compareTo(BigDecimal.ZERO) != 0) {
+                    compBase = comp.getCena2();
                 } else {
                     compBase = comp.getCena1() != null ? comp.getCena1() : BigDecimal.ZERO;
                 }
@@ -1711,33 +1753,7 @@ public class NarocilaFragment extends Fragment {
         });
 
         // Gumb PREKLOPI CENIK: preklaplja tarifo med CENA 1 in CENA 2 (CENA2AKTIVNA)
-        binding.btnPreklopiCenik.setOnClickListener(v -> {
-            Globals g = Globals.getInstance();
-            if (g.isCena2PreklopOff() || cena2LockedByHolidayOrWeekend) {
-                Toast.makeText(requireContext(), "Preklop cenika ni dovoljen (CENA2PREKLOPOFF)!", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            if (!g.isLahkoPreklopiCenik()) {
-                Toast.makeText(requireContext(), "Preklop cenika ni dovoljen!", Toast.LENGTH_SHORT).show();
-                return;
-            }
-
-            boolean novaCena2State = !g.isCena2Aktivna();
-            g.setCena2Aktivna(novaCena2State);
-
-            if (novaCena2State) {
-                binding.btnPreklopiCenik.setText("CENA 2");
-                g.vpisiKronologijo("Preklop cenika na cena2!");
-                // [DEBUG-TOAST] Toast.makeText(requireContext(), "Preklop cenika na CENA 2!", Toast.LENGTH_SHORT).show();
-            } else {
-                binding.btnPreklopiCenik.setText("PREKLOPI\nCENIK");
-                g.vpisiKronologijo("Preklop cenika na cena!");
-                // [DEBUG-TOAST] Toast.makeText(requireContext(), "Preklop cenika na CENA 1!", Toast.LENGTH_SHORT).show();
-            }
-
-            updatePreklopiCenikButtonState();
-            osveziCenePoPreklopu();
-        });
+        binding.btnPreklopiCenik.setOnClickListener(v -> preklopiCenik());
 
         binding.btnBrisanje.setOnClickListener(v -> {
             int rId = currentRacun != null ? currentRacun.getRacunId() : 0;

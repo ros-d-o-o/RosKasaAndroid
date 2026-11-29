@@ -44,6 +44,8 @@ public class Globals {
     private boolean cachedSortedCenikValid = false;
     private boolean cachedSortedCenikCena2 = false;
     private boolean cachedSortedCenikAllow0 = false;
+    private boolean cachedSortedCenikCena0Dov = false;
+    private int cachedSortedCenikModelCena2 = 1;
     private final List<RacunSeznamItem> cachedOpenAccounts = new ArrayList<>();
     private String praznikiCheckedDate = "";
     private final List<HitraTipkaTp> cachedHitreTipke = new ArrayList<>();
@@ -1742,7 +1744,11 @@ public class Globals {
     }
 
     public synchronized List<CenikListAdapter.CenikItem> getCachedSortedCenikIfValid(boolean cena2Active, boolean allowCena0) {
-        if (cachedSortedCenikValid && cachedSortedCenikCena2 == cena2Active && cachedSortedCenikAllow0 == allowCena0) {
+        if (cachedSortedCenikValid
+                && cachedSortedCenikCena2 == cena2Active
+                && cachedSortedCenikAllow0 == allowCena0
+                && cachedSortedCenikCena0Dov == this.cena0Dovoljena
+                && cachedSortedCenikModelCena2 == this.modelCena2) {
             return new ArrayList<>(cachedSortedCenik);
         }
         return null;
@@ -1753,6 +1759,8 @@ public class Globals {
         if (sorted != null) cachedSortedCenik.addAll(sorted);
         cachedSortedCenikCena2 = cena2Active;
         cachedSortedCenikAllow0 = allowCena0;
+        cachedSortedCenikCena0Dov = this.cena0Dovoljena;
+        cachedSortedCenikModelCena2 = this.modelCena2;
         cachedSortedCenikValid = true;
     }
 

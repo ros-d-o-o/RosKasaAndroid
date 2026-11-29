@@ -602,6 +602,18 @@ public class RosKasaSoapClient {
                     Object cglObj = response.getProperty("CENIKGL");
                     if (cglObj instanceof SoapObject) {
                         SoapObject cglSoap = (SoapObject) cglObj;
+                        int headerCenikId = 0;
+                        String headerCenikIdStr = getPropertyStringSafe(cglSoap, "CENIK_ID");
+                        if (headerCenikIdStr == null || headerCenikIdStr.trim().isEmpty()) {
+                            headerCenikIdStr = getPropertyStringSafe(cglSoap, "ID");
+                        }
+                        if (headerCenikIdStr == null || headerCenikIdStr.trim().isEmpty()) {
+                            headerCenikIdStr = getPropertyStringSafe(response, "CENIK_ID");
+                        }
+                        if (headerCenikIdStr != null && !headerCenikIdStr.trim().isEmpty()) {
+                            try { headerCenikId = Integer.parseInt(headerCenikIdStr.trim()); } catch (Exception ignored) {}
+                        }
+
                         if (cglSoap.hasProperty("CENIKVR")) {
                             Object cvrObj = cglSoap.getProperty("CENIKVR");
                             if (cvrObj instanceof SoapObject) {
@@ -613,6 +625,9 @@ public class RosKasaSoapClient {
                                         SoapObject itemSoap = (SoapObject) itemObj;
                                         CenikListAdapter.CenikItem item = parseCenikVrItem(itemSoap);
                                         if (item != null) {
+                                            if (item.cenikId <= 0 && headerCenikId > 0) {
+                                                item.cenikId = headerCenikId;
+                                            }
                                             list.add(item);
                                         }
                                     }
@@ -745,12 +760,8 @@ public class RosKasaSoapClient {
 
         BigDecimal cena1 = cena;
         Globals g = Globals.getInstance();
-        if (g.isCena2Aktivna()) {
-            if (g.getModelCena2() == 2) {
-                cena = cena2;
-            } else {
-                if (cena2.compareTo(BigDecimal.ZERO) != 0) cena = cena2;
-            }
+        if (g.isCena2Aktivna() && cena2 != null && cena2.compareTo(BigDecimal.ZERO) != 0) {
+            cena = cena2;
         }
 
         CenikListAdapter.CenikItem item = new CenikListAdapter.CenikItem(nivo4Id, naziv, pluStr, cena, nacinProdaje, polnjenje);

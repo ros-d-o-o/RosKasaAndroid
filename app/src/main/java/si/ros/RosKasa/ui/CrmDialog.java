@@ -90,6 +90,7 @@ public class CrmDialog {
 
         LinearLayout btnSearchRow = new LinearLayout(context);
         btnSearchRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnSearchRow.setBaselineAligned(false);
         btnSearchRow.setPadding(0, 14, 0, 10);
 
         Button btnPoKartici = new Button(context);
@@ -137,6 +138,7 @@ public class CrmDialog {
 
         LinearLayout footerRow = new LinearLayout(context);
         footerRow.setOrientation(LinearLayout.HORIZONTAL);
+        footerRow.setBaselineAligned(false);
 
         Button btnCancel = new Button(context);
         btnCancel.setText("Prekliči");

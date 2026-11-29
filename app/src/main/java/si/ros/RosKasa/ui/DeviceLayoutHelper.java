@@ -39,16 +39,15 @@ public final class DeviceLayoutHelper {
     }
 
     /**
-     * Dinamično število stolpcev za mrežo miz (MizeFragment):
-     * - Telefon Portrait: 4
-     * - Tablica Portrait: 5–6 (glede na širino)
+     * Število stolpcev za mrežo miz (MizeFragment):
+     * - Telefon Portrait / Tablica Portrait: 5 (enaka širina kot 5-stolpčne zgornje tipke in rajoni)
      * - Tablica Landscape: 6–8 (glede na širino)
      */
     public static int getMizeSpanCount(Context context) {
-        if (context == null) return 4;
+        if (context == null) return 5;
         Configuration cfg = context.getResources().getConfiguration();
         if (!isTablet(context)) {
-            return cfg.orientation == Configuration.ORIENTATION_LANDSCAPE ? 6 : 4;
+            return cfg.orientation == Configuration.ORIENTATION_LANDSCAPE ? 6 : 5;
         }
         int widthDp = cfg.screenWidthDp;
         if (cfg.orientation == Configuration.ORIENTATION_LANDSCAPE) {
@@ -56,7 +55,7 @@ public final class DeviceLayoutHelper {
             if (widthDp >= 820) return 7;
             return 6;
         } else {
-            return widthDp >= 720 ? 6 : 5;
+            return 5;
         }
     }
 

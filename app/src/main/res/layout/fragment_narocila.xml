@@ -70,7 +70,7 @@
         android:layout_height="wrap_content"
         android:columnCount="5"
         android:rowCount="3"
-        android:alignmentMode="alignBounds"
+        android:alignmentMode="alignMargins"
         android:useDefaultMargins="false"
         android:padding="1dp">
 
@@ -243,12 +243,14 @@
             android:textColor="#FFFFFF" />
     </GridLayout>
 
-    <!-- Mreža Hitrih Tipk za Kategorije in Artikle -->
+    <!-- Mreža Hitrih Tipk za Kategorije in Artikle (5 vrstic vidnih, več kot 25 se skrola gor-dol) -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/rvQuickKeys"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="300dp"
         android:padding="1dp"
+        android:scrollbars="vertical"
+        android:fadeScrollbars="false"
         android:background="#1B1B1B" />
 
     <!-- Kontejner za Seznam Artiklov iz Cenika z Iskalno vrstico -->

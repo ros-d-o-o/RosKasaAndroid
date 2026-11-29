@@ -37,7 +37,7 @@
         android:layout_height="wrap_content"
         android:columnCount="5"
         android:rowCount="3"
-        android:alignmentMode="alignBounds"
+        android:alignmentMode="alignMargins"
         android:useDefaultMargins="false"
         android:padding="1dp">
 
@@ -168,12 +168,14 @@
         <View
             android:layout_width="0dp"
             android:layout_height="50dp"
+            android:layout_margin="1dp"
             android:layout_columnWeight="1"
             android:layout_gravity="fill" />
 
         <View
             android:layout_width="0dp"
             android:layout_height="50dp"
+            android:layout_margin="1dp"
             android:layout_columnWeight="1"
             android:layout_gravity="fill" />
 
@@ -207,7 +209,7 @@
         android:layout_height="wrap_content"
         android:columnCount="5"
         android:rowCount="6"
-        android:alignmentMode="alignBounds"
+        android:alignmentMode="alignMargins"
         android:useDefaultMargins="false"
         android:padding="1dp">
 
@@ -506,24 +508,28 @@
         <View
             android:layout_width="0dp"
             android:layout_height="50dp"
+            android:layout_margin="1dp"
             android:layout_columnWeight="1"
             android:layout_gravity="fill" />
 
         <View
             android:layout_width="0dp"
             android:layout_height="50dp"
+            android:layout_margin="1dp"
             android:layout_columnWeight="1"
             android:layout_gravity="fill" />
 
         <View
             android:layout_width="0dp"
             android:layout_height="50dp"
+            android:layout_margin="1dp"
             android:layout_columnWeight="1"
             android:layout_gravity="fill" />
 
         <View
             android:layout_width="0dp"
             android:layout_height="50dp"
+            android:layout_margin="1dp"
             android:layout_columnWeight="1"
             android:layout_gravity="fill" />
     </GridLayout>

@@ -1551,7 +1551,8 @@ public class PlacilaFragment extends Fragment {
             }
             binding.btnPayLoyPopust.setOnClickListener(v -> handleLojalnostPopustClick());
         } else {
-            binding.btnPayLoyPopust.setVisibility(View.GONE);
+            binding.btnPayLoyPopust.setVisibility(View.INVISIBLE);
+            binding.btnPayLoyPopust.setEnabled(false);
         }
     }
 
@@ -1586,9 +1587,11 @@ public class PlacilaFragment extends Fragment {
         binding.btnPayGostHotela.setOnClickListener(v -> klikniHitroPlaciloPoMetodi(6));
         if (Globals.getInstance().ispLojalnostPopust()) {
             binding.btnPayLoyPopust.setVisibility(View.VISIBLE);
+            binding.btnPayLoyPopust.setEnabled(true);
             binding.btnPayLoyPopust.setOnClickListener(v -> handleLojalnostPopustClick());
         } else {
-            binding.btnPayLoyPopust.setVisibility(View.GONE);
+            binding.btnPayLoyPopust.setVisibility(View.INVISIBLE);
+            binding.btnPayLoyPopust.setEnabled(false);
         }
     }
 

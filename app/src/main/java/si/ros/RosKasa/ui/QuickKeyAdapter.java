@@ -1,5 +1,6 @@
 package si.ros.RosKasa.ui;
 
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -54,7 +55,8 @@ public class QuickKeyAdapter extends RecyclerView.Adapter<QuickKeyAdapter.ViewHo
         }
     }
 
-    private int maxKeys = 25; // Portrait: 5 x 5 = 25, Landscape: 7 x 4 = 28
+    private int minKeys = 25; // Portrait: 5 x 5 = 25, Landscape: 7 x 5 = 35 (minimalno število; več tipk se skrola)
+    private int spanCount = 5;
     private List<QuickKey> keys = new ArrayList<>();
     private final OnKeyClickListener listener;
 
@@ -63,15 +65,20 @@ public class QuickKeyAdapter extends RecyclerView.Adapter<QuickKeyAdapter.ViewHo
     }
 
     public void setMaxKeys(int maxKeys) {
-        this.maxKeys = maxKeys;
+        this.minKeys = maxKeys;
+    }
+
+    public void setSpanCount(int spanCount) {
+        this.spanCount = Math.max(1, spanCount);
     }
 
     public void setKeys(List<QuickKey> inputKeys) {
         List<QuickKey> list = new ArrayList<>(inputKeys != null ? inputKeys : new ArrayList<>());
-        if (list.size() > maxKeys) {
-            list = new ArrayList<>(list.subList(0, maxKeys));
+        int targetCount = Math.max(minKeys, list.size());
+        if (spanCount > 1 && targetCount % spanCount != 0) {
+            targetCount = ((targetCount / spanCount) + 1) * spanCount;
         }
-        while (list.size() < maxKeys) {
+        while (list.size() < targetCount) {
             list.add(new QuickKey("", false, false, null, 0));
         }
         this.keys = list;
@@ -92,7 +99,7 @@ public class QuickKeyAdapter extends RecyclerView.Adapter<QuickKeyAdapter.ViewHo
             holder.btnKey.setText("");
             holder.btnKey.setVisibility(View.VISIBLE);
             holder.btnKey.setEnabled(false);
-            holder.btnKey.setBackgroundColor(Color.parseColor("#262A2D"));
+            holder.btnKey.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#262A2D")));
             holder.btnKey.setOnClickListener(null);
             return;
         }
@@ -108,18 +115,18 @@ public class QuickKeyAdapter extends RecyclerView.Adapter<QuickKeyAdapter.ViewHo
         holder.btnKey.setText(displayTitle);
 
         if (key.isBack) {
-            holder.btnKey.setBackgroundColor(Color.parseColor("#B71C1C")); // Dark Red for Back
+            holder.btnKey.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#B71C1C"))); // Dark Red for Back
             holder.btnKey.setTextColor(Color.WHITE);
         } else if (key.barva != null && key.barva != 0) {
             int androidColor = convertDelphiColor(key.barva);
-            holder.btnKey.setBackgroundColor(androidColor);
+            holder.btnKey.setBackgroundTintList(ColorStateList.valueOf(androidColor));
             double lum = 0.299 * Color.red(androidColor) + 0.587 * Color.green(androidColor) + 0.114 * Color.blue(androidColor);
             holder.btnKey.setTextColor(lum > 155 ? Color.BLACK : Color.WHITE);
         } else if (key.isCategory) {
-            holder.btnKey.setBackgroundColor(Color.parseColor("#555555")); // Grey for Category
+            holder.btnKey.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#555555"))); // Grey for Category
             holder.btnKey.setTextColor(Color.WHITE);
         } else {
-            holder.btnKey.setBackgroundColor(Color.parseColor("#1565C0")); // Blue for Article
+            holder.btnKey.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#1565C0"))); // Blue for Article
             holder.btnKey.setTextColor(Color.WHITE);
         }
 

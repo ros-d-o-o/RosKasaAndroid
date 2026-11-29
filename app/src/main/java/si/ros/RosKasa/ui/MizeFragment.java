@@ -145,6 +145,13 @@ public class MizeFragment extends Fragment {
                 cenikIds.add(ci.cenikId);
             }
         }
+        if (cenikIds.isEmpty()) {
+            for (si.ros.RosKasa.models.CenikVrVrTp cv : g.getCachedCenikVrVr()) {
+                if (cv != null && cv.getCenikId() > 0) {
+                    cenikIds.add(cv.getCenikId());
+                }
+            }
+        }
         String cenikIdTekst;
         if (cenikIds.isEmpty()) {
             cenikIdTekst = g.hasCachedCenik() ? "naložen (brez ID)" : "ni naložen";
@@ -210,14 +217,25 @@ public class MizeFragment extends Fragment {
                         prefs.getServerUrl(), prefs.getToken(), mobId
                 );
                 if (setup != null) {
+                    prefs.saveMobileSetup(setup);
                     g.loadFromMobileSetup(setup, mobId);
                     si.ros.RosKasa.cache.LocalCacheManager.saveSifranti(appCtx, setup);
                 }
 
-                // 2. Cenik
-                int obratId = prefs.getHisObrat();
+                // 1b. Plačilne metode (getNacPlac2)
+                try {
+                    List<si.ros.RosKasa.models.NacPlacTp> placila = RosKasaSoapClient.getNacPlac2(
+                            prefs.getServerUrl(), prefs.getToken(), mobId
+                    );
+                    g.filterAndSetCachedPlacila(placila);
+                } catch (Exception ignored) {}
+
+                // 2. Cenik (stroskovnoId = tocilnicaId, npr. 512200)
+                int strmId = (g.getTocilnicaId() != null && g.getTocilnicaId() > 0)
+                        ? g.getTocilnicaId()
+                        : (prefs.getTocilnicaId() > 0 ? prefs.getTocilnicaId() : prefs.getHisObrat());
                 List<CenikListAdapter.CenikItem> cenik = RosKasaSoapClient.getCenik(
-                        prefs.getServerUrl(), prefs.getToken(), obratId
+                        prefs.getServerUrl(), prefs.getToken(), strmId
                 );
                 if (cenik != null && !cenik.isEmpty()) {
                     g.setCachedCenik(cenik);
@@ -316,21 +334,57 @@ public class MizeFragment extends Fragment {
             selectedRajon = 0;
         }
         updateRajonButtonStyles();
+        syncRajonButtonsWidth();
+    }
+
+    private int computeRajonButtonWidthPx() {
+        if (binding != null && binding.btnMizeSelf != null && binding.btnMizeSelf.getWidth() > 0) {
+            return binding.btnMizeSelf.getWidth();
+        }
+        float density = getResources().getDisplayMetrics().density;
+        int screenWidth = getResources().getDisplayMetrics().widthPixels;
+        int outerPad = Math.round(6 * density); // root 2dp*2 + grid 1dp*2
+        int marginEachSide = Math.round(1 * density);
+        return Math.max(1, (screenWidth - outerPad) / 5 - 2 * marginEachSide);
+    }
+
+    private void syncRajonButtonsWidth() {
+        if (binding == null || binding.btnMizeSelf == null || binding.containerRajoni == null) return;
+        binding.btnMizeSelf.post(() -> {
+            if (binding == null || binding.btnMizeSelf == null || binding.containerRajoni == null) return;
+            int targetWidth = binding.btnMizeSelf.getWidth();
+            if (targetWidth <= 0) return;
+            for (int i = 0; i < binding.containerRajoni.getChildCount(); i++) {
+                View child = binding.containerRajoni.getChildAt(i);
+                ViewGroup.LayoutParams lp = child.getLayoutParams();
+                if (lp != null && lp.width != targetWidth) {
+                    lp.width = targetWidth;
+                    child.setLayoutParams(lp);
+                }
+            }
+        });
     }
 
     private void addRajonButton(String label, int rajonId) {
+        float density = getResources().getDisplayMetrics().density;
+        int marginPx = Math.max(1, Math.round(1 * density));
         com.google.android.material.button.MaterialButton btn = new com.google.android.material.button.MaterialButton(requireContext());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                (int) (76 * getResources().getDisplayMetrics().density),
+                computeRajonButtonWidthPx(),
                 LinearLayout.LayoutParams.MATCH_PARENT
         );
-        lp.setMargins(4, 0, 4, 0);
+        lp.setMargins(marginPx, 0, marginPx, 0);
         btn.setLayoutParams(lp);
+        btn.setMinWidth(0);
+        btn.setMinimumWidth(0);
         btn.setText(label);
         btn.setTextSize(12);
         btn.setTag(rajonId);
-        btn.setPadding(4, 0, 4, 0);
-        btn.setCornerRadius((int) (4 * getResources().getDisplayMetrics().density));
+        btn.setPadding(Math.round(2 * density), 0, Math.round(2 * density), 0);
+        btn.setInsetTop(0);
+        btn.setInsetBottom(0);
+        btn.setStateListAnimator(null);
+        btn.setCornerRadius(Math.round(4 * density));
         btn.setOnClickListener(v -> {
             selectedRajon = rajonId;
             Globals.getInstance().setSelectedRajon(rajonId);

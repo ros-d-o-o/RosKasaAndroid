@@ -69,7 +69,7 @@
         android:layout_height="wrap_content"
         android:columnCount="5"
         android:rowCount="4"
-        android:alignmentMode="alignBounds"
+        android:alignmentMode="alignMargins"
         android:useDefaultMargins="false"
         android:padding="1dp">
 
