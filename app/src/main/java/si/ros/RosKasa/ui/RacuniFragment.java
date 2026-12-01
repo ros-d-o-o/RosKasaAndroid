@@ -234,6 +234,26 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
             return;
         }
 
+        // Takojšnja kontrola na seznamu za STATUS=1, kadar je PLACANO znan (SUPPORTED strežnik ali znan delni znesek v LEGACY):
+        // Če na starem strežniku (LEGACY) podatek ni bil v XML in lokalni cache nima podatka, NE blokiramo vnaprej,
+        // temveč spodaj preverimo prek getRacun + preracunajVsote() po sedanjem modelu.
+        if (selected.getStatus() != null && selected.getStatus() == 1) {
+            Globals g = Globals.getInstance();
+            boolean zeZnamoStanje = selected.isPlacanoPresentInSoap() || g.isEffectivelyDelnoPlacan(selected);
+            if (zeZnamoStanje && !g.isEffectivelyPlacan(selected)) {
+                BigDecimal zn = selected.getZnesek() != null ? selected.getZnesek() : BigDecimal.ZERO;
+                BigDecimal pl = g.resolveEffectivePlacano(selected);
+                g.vpisiKronologijoDebugL1("IzpisRacuna BLOKIRAN (seznam-fast) R:" + selId
+                        + " razlog=STATUS=1 ni v celoti plačan zn=" + zn + " pl=" + pl);
+                Toast.makeText(requireContext(),
+                        String.format(Locale.getDefault(),
+                                "Račun #%d ni v celoti plačan (Zn: %.2f € / Pl: %.2f €)!\nIzpis iz seznama je dovoljen le za v celoti plačane račune.",
+                                selId, zn, pl),
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+        }
+
         binding.pbLoading.setVisibility(View.VISIBLE);
         executor.execute(() -> {
             try {
@@ -432,8 +452,10 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                                             r.getMarker() != null ? r.getMarker() : "",
                                             r.getStatus(),
                                             r.getStornoRacunId(),
-                                            r.getZnesek()
+                                            r.getZnesek(),
+                                            r.getPlacano()
                                     );
+                                    foundItem.setPlacanoPresentInSoap(true);
                                     prikaziPredogledRacuna(foundItem, r);
                                 } else {
                                     Toast.makeText(requireContext(),
@@ -558,16 +580,31 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                 int strmId = (g.getTocilnicaId() != null && g.getTocilnicaId() > 0)
                         ? g.getTocilnicaId() : prefs.getTocilnicaId();
 
-                // Klic WSDL getRacuniSeznam s parametri STATUS, OD_DATUM, OSEBA_ID in STRM_ID
-                List<RacunSeznamItem> result = RosKasaSoapClient.getRacuniSeznam(
-                        prefs.getServerUrl(),
-                        prefs.getToken(),
-                        prefs.getMobileId(),
-                        currentStatusFilter,
-                        odDatum,
-                        pOseba,
-                        strmId
-                );
+                // Za STATUS=1 uporabi getOpenRacuniSmart (lahki getRacuniSeznam na novem WS oz. fallback na getRacuniForMize na starem WS);
+                // za STATUS=2/4 vedno kliči lahki getRacuniSeznam.
+                List<RacunSeznamItem> result = (currentStatusFilter == 1)
+                        ? RosKasaSoapClient.getOpenRacuniSmart(
+                                prefs.getServerUrl(),
+                                prefs.getToken(),
+                                prefs.getMobileId(),
+                                currentStatusFilter,
+                                odDatum,
+                                pOseba,
+                                strmId
+                        )
+                        : RosKasaSoapClient.getRacuniSeznam(
+                                prefs.getServerUrl(),
+                                prefs.getToken(),
+                                prefs.getMobileId(),
+                                currentStatusFilter,
+                                odDatum,
+                                pOseba,
+                                strmId
+                        );
+
+                if (currentStatusFilter == 1) {
+                    g.setCachedOpenAccounts(result);
+                }
 
                 mainHandler.post(() -> {
                     binding.pbLoading.setVisibility(View.GONE);
@@ -1667,7 +1704,7 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                     List<RacunSeznamItem> odprtiObNapaki = null;
                     if (res != null && res.getFault() != null && !res.getFault().isEmpty()) {
                         try {
-                            List<RacunSeznamItem> allOpen = RosKasaSoapClient.getRacuniSeznam(serverUrl, token, prefs.getMobileId(), 1, "", 0, tocilnicaId);
+                            List<RacunSeznamItem> allOpen = RosKasaSoapClient.getOpenRacuniSmart(serverUrl, token, prefs.getMobileId(), 1, "", 0, tocilnicaId);
                             if (allOpen != null && !allOpen.isEmpty()) {
                                 odprtiObNapaki = allOpen;
                             }
@@ -1684,9 +1721,14 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                                 for (RacunSeznamItem r : finalOdprti) {
                                     String m = (r.getMarker() != null && !r.getMarker().isEmpty()) ? r.getMarker() : ("#" + r.getRacunId());
                                     BigDecimal z = r.getZnesek() != null ? r.getZnesek() : BigDecimal.ZERO;
+                                    BigDecimal pl = g.resolveEffectivePlacano(r);
                                     msg.append("• ").append(m)
                                        .append(" (R:").append(r.getRacunId()).append(") - ")
-                                       .append(String.format(Locale.GERMAN, "%.2f €", z)).append("\n");
+                                       .append(String.format(Locale.GERMAN, "%.2f €", z));
+                                    if (pl.compareTo(BigDecimal.ZERO) != 0) {
+                                        msg.append(String.format(Locale.GERMAN, " [Plačano: %.2f €]", pl));
+                                    }
+                                    msg.append("\n");
                                 }
                             }
                             new AlertDialog.Builder(requireContext())
@@ -1738,6 +1780,13 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
         }
         if (selected.getStatus() == null || selected.getStatus() != 1) {
             Toast.makeText(requireContext(), "Delitev je možna le na odprtih računih (status 1)!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (Globals.getInstance().hasEffectivePayment(selected)) {
+            BigDecimal pl = Globals.getInstance().resolveEffectivePlacano(selected);
+            Toast.makeText(requireContext(),
+                    String.format(Locale.getDefault(), "Računa z vnesenim plačilom (Plačano: %.2f €) ni mogoče deliti!", pl),
+                    Toast.LENGTH_LONG).show();
             return;
         }
 
@@ -1827,15 +1876,23 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
 
     @Override
     public void onItemDoubleClick(RacunSeznamItem item, int position) {
+        boolean openPlacila = false;
         if (item != null) {
             prefs.setActiveRacunId(item.getRacunId());
             prefs.setActiveMarker(item.getMarker());
             Globals.getInstance().setCurrentRacun(null);
-            // [DEBUG-TOAST] Toast.makeText(requireContext(), "Nalaganje računa #" + item.getRacunId() + " za urejanje...", Toast.LENGTH_SHORT).show();
+            if (item.getStatus() != null && item.getStatus() == 1
+                    && Globals.getInstance().hasEffectivePayment(item)) {
+                openPlacila = true;
+            }
         }
 
         if (getActivity() instanceof MainActivity) {
-            ((MainActivity) getActivity()).navigateToFragment(new NarocilaFragment());
+            if (openPlacila) {
+                ((MainActivity) getActivity()).navigateToFragment(new PlacilaFragment());
+            } else {
+                ((MainActivity) getActivity()).navigateToFragment(new NarocilaFragment());
+            }
         }
     }
 

@@ -2,6 +2,7 @@ package si.ros.RosKasa.ui;
 
 import android.app.Dialog;
 import android.content.Context;
+import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.LayoutInflater;
@@ -19,9 +20,11 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -56,7 +59,13 @@ public class ZdruziRacuneDialog {
         List<RacunSeznamItem> validItems = new ArrayList<>();
         if (openRacuni != null) {
             for (RacunSeznamItem item : openRacuni) {
-                if (item.getStatus() != null && item.getStatus() == 1 && item.getRacunId() > 0) {
+                if (item == null || item.getStatus() == null || item.getStatus() != 1 || item.getRacunId() <= 0) {
+                    continue;
+                }
+                boolean isStornoOrNegative = (item.getStornoRacunId() != null && item.getStornoRacunId() > 0)
+                        || (item.getStornoOriginal() != null && item.getStornoOriginal() > 0)
+                        || (item.getZnesek() != null && item.getZnesek().compareTo(BigDecimal.ZERO) < 0);
+                if (!isStornoOrNegative) {
                     validItems.add(item);
                 }
             }
@@ -159,23 +168,50 @@ public class ZdruziRacuneDialog {
             RacunSeznamItem item = items.get(position);
             int racunId = item.getRacunId();
             String marker = item.getMarker() != null && !item.getMarker().isEmpty() ? item.getMarker() : ("Račun #" + racunId);
+            Globals g = Globals.getInstance();
+            boolean hasPayment = g.hasEffectivePayment(item);
+            BigDecimal effPlacano = g.resolveEffectivePlacano(item);
 
             holder.tvMarkerInId.setText(marker + "  (#" + racunId + ")");
-            holder.tvDatumInUra.setText("Status: " + item.getStatusDescription());
             holder.tvZnesek.setText(item.getFormattedZnesek());
 
-            boolean isChecked = selectedIds.contains(racunId);
-            holder.cbIzbran.setChecked(isChecked);
-
-            holder.itemView.setOnClickListener(v -> {
-                if (selectedIds.contains(racunId)) {
-                    selectedIds.remove(racunId);
-                    holder.cbIzbran.setChecked(false);
+            if (hasPayment) {
+                selectedIds.remove(racunId);
+                holder.cbIzbran.setChecked(false);
+                holder.cbIzbran.setEnabled(false);
+                holder.itemView.setAlpha(0.60f);
+                holder.tvDatumInUra.setTextColor(Color.parseColor("#FFB74D"));
+                holder.tvDatumInUra.setText(String.format(Locale.getDefault(),
+                        "Že plačano: %.2f € — združitev ni možna", effPlacano));
+                holder.itemView.setOnClickListener(v ->
+                        Toast.makeText(v.getContext(),
+                                "Računa z vnesenim plačilom ni mogoče združiti!",
+                                Toast.LENGTH_SHORT).show()
+                );
+            } else {
+                holder.cbIzbran.setEnabled(true);
+                holder.itemView.setAlpha(1.0f);
+                holder.tvDatumInUra.setTextColor(Color.parseColor("#AAAAAA"));
+                if (item.isPlacanoPresentInSoap()) {
+                    holder.tvDatumInUra.setText(String.format(Locale.getDefault(),
+                            "Status: %s • Plačano: %.2f €", item.getStatusDescription(), effPlacano));
                 } else {
-                    selectedIds.add(racunId);
-                    holder.cbIzbran.setChecked(true);
+                    holder.tvDatumInUra.setText("Status: " + item.getStatusDescription());
                 }
-            });
+
+                boolean isChecked = selectedIds.contains(racunId);
+                holder.cbIzbran.setChecked(isChecked);
+
+                holder.itemView.setOnClickListener(v -> {
+                    if (selectedIds.contains(racunId)) {
+                        selectedIds.remove(racunId);
+                        holder.cbIzbran.setChecked(false);
+                    } else {
+                        selectedIds.add(racunId);
+                        holder.cbIzbran.setChecked(true);
+                    }
+                });
+            }
         }
 
         @Override

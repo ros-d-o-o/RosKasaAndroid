@@ -1,6 +1,7 @@
 package si.ros.RosKasa.models;
 
 import java.math.BigDecimal;
+import java.util.Locale;
 
 public class RacunSeznamItem {
     private int racunId;
@@ -12,17 +13,24 @@ public class RacunSeznamItem {
     private BigDecimal znesek;
     private BigDecimal placano;
     private Boolean isLocked;
+    private boolean placanoPresentInSoap = false;
 
     public RacunSeznamItem() {
     }
 
     public RacunSeznamItem(int racunId, Integer kasiral, String marker, Integer status, Integer stornoRacunId, BigDecimal znesek) {
+        this(racunId, kasiral, marker, status, stornoRacunId, znesek, null);
+    }
+
+    public RacunSeznamItem(int racunId, Integer kasiral, String marker, Integer status,
+                           Integer stornoRacunId, BigDecimal znesek, BigDecimal placano) {
         this.racunId = racunId;
         this.kasiral = kasiral;
         this.marker = marker;
         this.status = status;
         this.stornoRacunId = stornoRacunId;
         this.znesek = znesek;
+        this.placano = placano;
     }
 
     public int getRacunId() {
@@ -97,27 +105,60 @@ public class RacunSeznamItem {
         this.isLocked = isLocked;
     }
 
+    public boolean isPlacanoPresentInSoap() {
+        return placanoPresentInSoap;
+    }
+
+    public void setPlacanoPresentInSoap(boolean placanoPresentInSoap) {
+        this.placanoPresentInSoap = placanoPresentInSoap;
+    }
+
     public boolean isPlacan() {
-        if (Boolean.TRUE.equals(isLocked)) return true;
-        if (placano != null && placano.compareTo(BigDecimal.ZERO) > 0) {
+        if (placano != null && placano.compareTo(BigDecimal.ZERO) != 0) {
             if (znesek != null && znesek.compareTo(BigDecimal.ZERO) > 0) {
                 return placano.compareTo(znesek) >= 0;
+            } else if (znesek != null && znesek.compareTo(BigDecimal.ZERO) < 0) {
+                return placano.compareTo(znesek) <= 0;
             }
-            return true;
+            return placano.compareTo(BigDecimal.ZERO) > 0;
         }
-        return false;
+        return Boolean.TRUE.equals(isLocked) && !placanoPresentInSoap;
     }
 
     public boolean hasAnyPayment() {
         if (Boolean.TRUE.equals(isLocked)) return true;
-        return placano != null && placano.compareTo(BigDecimal.ZERO) > 0;
+        return placano != null && placano.compareTo(BigDecimal.ZERO) != 0;
+    }
+
+    public boolean isDelnoPlacan() {
+        return hasAnyPayment() && !isPlacan();
+    }
+
+    public BigDecimal getPreostanekZaPlacilo() {
+        BigDecimal zn = znesek != null ? znesek : BigDecimal.ZERO;
+        BigDecimal pl = placano != null ? placano : BigDecimal.ZERO;
+        BigDecimal diff = zn.subtract(pl);
+        if (zn.compareTo(BigDecimal.ZERO) > 0 && diff.compareTo(BigDecimal.ZERO) < 0) {
+            return BigDecimal.ZERO;
+        }
+        if (zn.compareTo(BigDecimal.ZERO) < 0 && diff.compareTo(BigDecimal.ZERO) > 0) {
+            return BigDecimal.ZERO;
+        }
+        return diff;
     }
 
     public String getFormattedZnesek() {
         if (znesek != null) {
-            return String.format("%.2f €", znesek);
+            return String.format(Locale.getDefault(), "%.2f €", znesek);
         }
-        return "0,00 €";
+        return String.format(Locale.getDefault(), "%.2f €", BigDecimal.ZERO);
+    }
+
+    public String getFormattedPlacano() {
+        if (placano != null) {
+            return String.format(Locale.getDefault(), "%.2f €", placano);
+        }
+        return String.format(Locale.getDefault(), "%.2f €", BigDecimal.ZERO);
     }
 
     public String getStatusDescription() {

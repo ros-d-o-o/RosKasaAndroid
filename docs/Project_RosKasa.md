@@ -53,7 +53,7 @@ V tem odogovoru so vsi podatki za delovanje aplikacije, tiskanja, esc code za ti
 2. ko dobimo podatke, si jih shranimo, ker jih potrebujemo pri post(metoda "setRacun") računa (potebujemo orginalne podatke in  nove podatke)
 3. RACIZPISAN - tekst oblika izpisanega računa.
 4. post račun : meotda "setRacun" s paramteri RacunTp, mobileId, token. RacunTp vsebuje nove podatke in originalne podatke , če smo račun pridobili iz serverja.
-5. Seznam računov (RACUN_ID,STATUS,MARKER,ZNESEK, KASIRAL,STORNO_RACUN_ID): metoda "GetRacuniSeznamRsTp" odgovor Racuni: ArrayOfRacunSeznamTp, ki vsebuje "RacunSeznamTp"
+5. Seznam računov (RACUN_ID,STATUS,MARKER,ZNESEK,PLACANO,KASIRAL,STORNO_RACUN_ID): metoda "GetRacuniSeznamRsTp" odgovor Racuni: ArrayOfRacunSeznamTp, ki vsebuje "RacunSeznamTp" (povratno združljivo s starejšimi strežniki brez polja PLACANO)
 6. ostali šifranti - ceniki: metoda "getCenik" vsebuje cene v odgovoru "GetCenikRsTp" CenikGlTp , ki vsebuje "CENIKVR:ArrayOfCenikVrTp" za artikle in opcijsko sestavo "CENIKVRVR:ArrayOfCenikVrVrTp"
 7. Info : Delphi interpretacija podatkov (klici metod , kjer smo uporabili tfdmemetable) C:\GeminiCli\Delphi\RosKasaLight16\DataGisOrder.pas
 8. Info : Delphi global variables C:\GeminiCli\Delphi\RosKasaLight16\Globals.pas 

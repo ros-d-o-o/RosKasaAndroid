@@ -1588,6 +1588,7 @@ type
     FSTATUS: TXSInteger;
     FSTORNO_RACUN_ID: TXSInteger;
     FZNESEK: TXSDecimal;
+    FPLACANO: TXSDecimal;
     procedure SetExtensionData(Index: Integer; const AExtensionDataObject: ExtensionDataObject);
     function  ExtensionData_Specified(Index: Integer): boolean;
     procedure SetMARKER(Index: Integer; const Astring: string);
@@ -1602,6 +1603,7 @@ type
     property STATUS:          TXSInteger           Index (IS_NLBL) read FSTATUS write FSTATUS;
     property STORNO_RACUN_ID: TXSInteger           Index (IS_NLBL) read FSTORNO_RACUN_ID write FSTORNO_RACUN_ID;
     property ZNESEK:          TXSDecimal           Index (IS_NLBL) read FZNESEK write FZNESEK;
+    property PLACANO:         TXSDecimal           Index (IS_NLBL) read FPLACANO write FPLACANO;
   end;
 
 
@@ -7245,6 +7247,7 @@ begin
   System.SysUtils.FreeAndNil(FSTATUS);
   System.SysUtils.FreeAndNil(FSTORNO_RACUN_ID);
   System.SysUtils.FreeAndNil(FZNESEK);
+  System.SysUtils.FreeAndNil(FPLACANO);
   inherited Destroy;
 end;
 

@@ -429,7 +429,7 @@ public class MizeFragment extends Fragment {
             Globals.getInstance().setActiveRacunId(miza.racunId);
             // [DEBUG-TOAST] Toast.makeText(requireContext(), "Izbrana " + miza.naziv + (miza.racunId > 0 ? " (Račun #" + miza.racunId + ")" : " (Nova miza)"), Toast.LENGTH_SHORT).show();
             if (getActivity() instanceof MainActivity) {
-                if (miza.isPlacano) {
+                if (miza.isPlacano || miza.isDelnoPlacano) {
                     ((MainActivity) getActivity()).navigateToFragment(new PlacilaFragment());
                 } else {
                     ((MainActivity) getActivity()).navigateToFragment(new NarocilaFragment());
@@ -481,7 +481,7 @@ public class MizeFragment extends Fragment {
                 int pOseba = vidiVsaOdprta ? 0 : g.getTekocaOsebaId();
                 int strmId = (g.getTocilnicaId() != null && g.getTocilnicaId() > 0)
                         ? g.getTocilnicaId() : prefs.getTocilnicaId();
-                List<RacunSeznamItem> openAccounts = RosKasaSoapClient.getRacuniForMize(
+                List<RacunSeznamItem> openAccounts = RosKasaSoapClient.getOpenRacuniSmart(
                         prefs.getServerUrl(),
                         prefs.getToken(),
                         prefs.getMobileId(),
@@ -504,8 +504,8 @@ public class MizeFragment extends Fragment {
                     }
                 });
             } catch (Exception e) {
-                Log.e(TAG, "Napaka pri nalaganju zasednosti miz iz getRacuniSeznam", e);
-                Globals.getInstance().vpisiNapakoKronologija("Mize getRacuniForMize", e);
+                Log.e(TAG, "Napaka pri nalaganju zasednosti miz iz getOpenRacuniSmart", e);
+                Globals.getInstance().vpisiNapakoKronologija("Mize getOpenRacuniSmart", e);
                 mainHandler.post(() -> {
                     isLoadingTables = false;
                     if (binding != null && binding.layoutMizeLoading != null) {
@@ -519,45 +519,16 @@ public class MizeFragment extends Fragment {
         });
     }
 
-    private boolean isRacunPlacan(RacunSeznamItem acc) {
-        if (acc == null) return false;
-        if (acc.isPlacan() || acc.hasAnyPayment()) return true;
-        Globals g = Globals.getInstance();
-        BigDecimal cachedPl = g.getRacunPlacano(acc.getRacunId());
-        if (cachedPl != null && cachedPl.compareTo(BigDecimal.ZERO) > 0) {
-            return true;
-        }
-        RacunTp cur = g.getCurrentRacun();
-        if (cur != null && cur.getRacunId() == acc.getRacunId()) {
-            if (cur.getPlacano() != null && cur.getPlacano().compareTo(BigDecimal.ZERO) > 0) {
-                return true;
-            }
-            if (cur.getRacPlaci() != null) {
-                for (si.ros.RosKasa.models.PlaciloTp pl : cur.getRacPlaci()) {
-                    if (pl != null && !pl.isRowDeleted() && pl.getPlaciloId() > 0 && pl.getPlaciloId() != 99) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
+    private boolean isRacunPolnoPlacan(RacunSeznamItem acc) {
+        return Globals.getInstance().isEffectivelyPlacan(acc);
+    }
+
+    private boolean isRacunDelnoPlacan(RacunSeznamItem acc) {
+        return Globals.getInstance().isEffectivelyDelnoPlacan(acc);
     }
 
     private BigDecimal getRacunPlacanoZnesek(RacunSeznamItem acc) {
-        if (acc == null) return BigDecimal.ZERO;
-        if (acc.getPlacano() != null && acc.getPlacano().compareTo(BigDecimal.ZERO) > 0) {
-            return acc.getPlacano();
-        }
-        Globals g = Globals.getInstance();
-        BigDecimal p = g.getRacunPlacano(acc.getRacunId());
-        if (p != null && p.compareTo(BigDecimal.ZERO) > 0) {
-            return p;
-        }
-        RacunTp cur = g.getCurrentRacun();
-        if (cur != null && cur.getRacunId() == acc.getRacunId() && cur.getPlacano() != null) {
-            return cur.getPlacano();
-        }
-        return BigDecimal.ZERO;
+        return Globals.getInstance().resolveEffectivePlacano(acc);
     }
 
     private void populateMizeGrid(List<RacunSeznamItem> openAccounts) {
@@ -623,11 +594,12 @@ public class MizeFragment extends Fragment {
                     String kasiralNaziv = kasiralOseba != null ? kasiralOseba.getNaziv() : "";
                     String kasiralIni = kasiralOseba != null ? kasiralOseba.getInicialke() : "";
                     boolean isMy = kasiralId > 0 && kasiralId == Globals.getInstance().getTekocaOsebaId();
-                    boolean isPlacano = isRacunPlacan(firstAcc);
+                    boolean isPlacano = isRacunPolnoPlacan(firstAcc);
+                    boolean isDelno = isRacunDelnoPlacan(firstAcc);
                     BigDecimal placano = getRacunPlacanoZnesek(firstAcc);
 
                     mizeList.add(new MizeAdapter.MizaItem(mizaName, true, firstAcc.getZnesek(), firstAcc.getRacunId(),
-                            kasiralId, kasiralNaziv, kasiralIni, isMy, isPlacano, placano));
+                            kasiralId, kasiralNaziv, kasiralIni, isMy, isPlacano, isDelno, placano));
                     processedRacunIds.add(firstAcc.getRacunId());
                     markerCounts.put(mizaName.toLowerCase(Locale.getDefault()), 1);
                 } else {
@@ -655,11 +627,12 @@ public class MizeFragment extends Fragment {
                     String kasiralNaziv = kasiralOseba != null ? kasiralOseba.getNaziv() : "";
                     String kasiralIni = kasiralOseba != null ? kasiralOseba.getInicialke() : "";
                     boolean isMy = kasiralId > 0 && kasiralId == Globals.getInstance().getTekocaOsebaId();
-                    boolean isPlacano = isRacunPlacan(firstAcc);
+                    boolean isPlacano = isRacunPolnoPlacan(firstAcc);
+                    boolean isDelno = isRacunDelnoPlacan(firstAcc);
                     BigDecimal placano = getRacunPlacanoZnesek(firstAcc);
 
                     mizeList.add(new MizeAdapter.MizaItem(mizaName, true, firstAcc.getZnesek(), firstAcc.getRacunId(),
-                            kasiralId, kasiralNaziv, kasiralIni, isMy, isPlacano, placano));
+                            kasiralId, kasiralNaziv, kasiralIni, isMy, isPlacano, isDelno, placano));
                     processedRacunIds.add(firstAcc.getRacunId());
                     markerCounts.put(mizaName.toLowerCase(Locale.getDefault()), 1);
                 } else {
@@ -719,11 +692,12 @@ public class MizeFragment extends Fragment {
                 String kasiralNaziv = kasiralOseba != null ? kasiralOseba.getNaziv() : "";
                 String kasiralIni = kasiralOseba != null ? kasiralOseba.getInicialke() : "";
                 boolean isMy = kasiralId > 0 && kasiralId == Globals.getInstance().getTekocaOsebaId();
-                boolean isPlacano = isRacunPlacan(acc);
+                boolean isPlacano = isRacunPolnoPlacan(acc);
+                boolean isDelno = isRacunDelnoPlacan(acc);
                 BigDecimal placano = getRacunPlacanoZnesek(acc);
 
                 mizeList.add(new MizeAdapter.MizaItem(buttonName, true, acc.getZnesek(), acc.getRacunId(),
-                        kasiralId, kasiralNaziv, kasiralIni, isMy, isPlacano, placano));
+                        kasiralId, kasiralNaziv, kasiralIni, isMy, isPlacano, isDelno, placano));
                 processedRacunIds.add(acc.getRacunId());
             }
         }

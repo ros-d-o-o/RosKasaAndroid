@@ -3312,7 +3312,9 @@ public class PlacilaFragment extends Fragment {
                     }
                 });
             } catch (Exception e) {
-                Globals.getInstance().vpisiKronologijo("setRacun NAPAKA R:" + racunId + ": " + e.getMessage());
+                if (!RosKasaSoapClient.isServerExceptionLogged(e)) {
+                    Globals.getInstance().vpisiOnNapakaKronologija("SOAP setRacun R:" + racunId, e);
+                }
                 mainHandler.post(() -> {
                     enableEkran();
                     Toast.makeText(requireContext(), "Plačilo je bilo izvedeno na POS, vendar je prišlo do napake pri knjiženju na strežnik: " + e.getMessage() + ". Uporabite Tap On za zaključek.", Toast.LENGTH_LONG).show();
@@ -3322,7 +3324,7 @@ public class PlacilaFragment extends Fragment {
     }
 
     private final Runnable enableEkranSafetyRunnable = () -> {
-        Globals.getInstance().vpisiKronologijo("TIMERENABLEEKRAN: Samodejni odklep zaslona (PlacilaFragment)");
+        Globals.getInstance().vpisiOnNapakaKronologija("TIMERENABLEEKRAN", "[TIMEOUT] Samodejni odklep zaslona (PlacilaFragment)");
         enableEkran();
     };
 

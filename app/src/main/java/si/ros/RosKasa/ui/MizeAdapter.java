@@ -27,21 +27,28 @@ public class MizeAdapter extends RecyclerView.Adapter<MizeAdapter.ViewHolder> {
         public String kasiralNaziv = "";
         public String kasiralInicialke = "";
         public boolean isMyTable = false;
-        public boolean isPlacano = false; // Račun je že plačan, pa ne izpisan = zaklenjen
+        public boolean isPlacano = false; // Račun je že v celoti plačan, pa ne izpisan = zaklenjen
+        public boolean isDelnoPlacano = false; // Račun ima delno plačilo = zaklenjeno naročilo, čaka doplačilo
         public BigDecimal placano = BigDecimal.ZERO;
 
         public MizaItem(String naziv, boolean isOccupied, BigDecimal znesek, int racunId) {
-            this(naziv, isOccupied, znesek, racunId, 0, "", "", false, false, BigDecimal.ZERO);
+            this(naziv, isOccupied, znesek, racunId, 0, "", "", false, false, false, BigDecimal.ZERO);
         }
 
         public MizaItem(String naziv, boolean isOccupied, BigDecimal znesek, int racunId,
                         int kasiralOsebaId, String kasiralNaziv, String kasiralInicialke, boolean isMyTable) {
-            this(naziv, isOccupied, znesek, racunId, kasiralOsebaId, kasiralNaziv, kasiralInicialke, isMyTable, false, BigDecimal.ZERO);
+            this(naziv, isOccupied, znesek, racunId, kasiralOsebaId, kasiralNaziv, kasiralInicialke, isMyTable, false, false, BigDecimal.ZERO);
         }
 
         public MizaItem(String naziv, boolean isOccupied, BigDecimal znesek, int racunId,
                         int kasiralOsebaId, String kasiralNaziv, String kasiralInicialke, boolean isMyTable,
                         boolean isPlacano, BigDecimal placano) {
+            this(naziv, isOccupied, znesek, racunId, kasiralOsebaId, kasiralNaziv, kasiralInicialke, isMyTable, isPlacano, false, placano);
+        }
+
+        public MizaItem(String naziv, boolean isOccupied, BigDecimal znesek, int racunId,
+                        int kasiralOsebaId, String kasiralNaziv, String kasiralInicialke, boolean isMyTable,
+                        boolean isPlacano, boolean isDelnoPlacano, BigDecimal placano) {
             this.naziv = naziv;
             this.isOccupied = isOccupied;
             this.znesek = znesek;
@@ -51,6 +58,7 @@ public class MizeAdapter extends RecyclerView.Adapter<MizeAdapter.ViewHolder> {
             this.kasiralInicialke = kasiralInicialke != null ? kasiralInicialke : "";
             this.isMyTable = isMyTable;
             this.isPlacano = isPlacano;
+            this.isDelnoPlacano = isDelnoPlacano;
             this.placano = placano != null ? placano : BigDecimal.ZERO;
         }
     }
@@ -90,11 +98,14 @@ public class MizeAdapter extends RecyclerView.Adapter<MizeAdapter.ViewHolder> {
             holder.tvMizaName.setTextColor(Color.WHITE);
 
             // Barva mize:
-            // 1. ZELENA - račun je že plačan, a še ne izpisan (zaklenjen račun)
-            // 2. MODRA - zasedena miza trenutno prijavljenega natakarja
-            // 3. RDEČA - zasedena miza drugega natakarja
+            // 1. ZELENA  - račun je v celoti plačan, a še ne izpisan (pripravljen za izpis)
+            // 2. ORANŽNA - račun je delno plačan (zaklenjeno naročilo, čaka doplačilo)
+            // 3. MODRA   - zasedena miza trenutno prijavljenega natakarja
+            // 4. RDEČA   - zasedena miza drugega natakarja
             if (item.isPlacano) {
-                holder.itemView.setBackgroundColor(Color.parseColor("#2E7D32")); // Zelena - plačano / zaklenjeno
+                holder.itemView.setBackgroundColor(Color.parseColor("#2E7D32")); // Zelena - v celoti plačano
+            } else if (item.isDelnoPlacano) {
+                holder.itemView.setBackgroundColor(Color.parseColor("#EF6C00")); // Oranžna - delno plačano
             } else if (item.isMyTable) {
                 holder.itemView.setBackgroundColor(Color.parseColor("#1565C0")); // Modra - moja miza
             } else {
@@ -110,6 +121,14 @@ public class MizeAdapter extends RecyclerView.Adapter<MizeAdapter.ViewHolder> {
                     holder.tvMizaZnesek.setText("Plačano ✓");
                     holder.tvMizaZnesek.setVisibility(View.VISIBLE);
                 }
+            } else if (item.isDelnoPlacano) {
+                holder.tvMizaZnesek.setTextColor(Color.parseColor("#FFF8E1"));
+                if (item.znesek != null && item.znesek.compareTo(BigDecimal.ZERO) > 0) {
+                    holder.tvMizaZnesek.setText(String.format(Locale.getDefault(), "%.2f / %.2f €", item.placano, item.znesek));
+                } else {
+                    holder.tvMizaZnesek.setText(String.format(Locale.getDefault(), "Pl: %.2f €", item.placano));
+                }
+                holder.tvMizaZnesek.setVisibility(View.VISIBLE);
             } else if (item.znesek != null && item.znesek.compareTo(BigDecimal.ZERO) > 0) {
                 holder.tvMizaZnesek.setTextColor(item.isMyTable ? Color.parseColor("#BBDEFB") : Color.parseColor("#FFCDD2"));
                 holder.tvMizaZnesek.setText(String.format(Locale.getDefault(), "%.2f €", item.znesek));

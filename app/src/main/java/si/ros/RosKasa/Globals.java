@@ -46,7 +46,15 @@ public class Globals {
     private boolean cachedSortedCenikAllow0 = false;
     private boolean cachedSortedCenikCena0Dov = false;
     private int cachedSortedCenikModelCena2 = 1;
+    public enum SeznamPlacanoMode {
+        UNKNOWN,
+        SUPPORTED,
+        LEGACY
+    }
+
     private final List<RacunSeznamItem> cachedOpenAccounts = new ArrayList<>();
+    private volatile SeznamPlacanoMode seznamPlacanoMode = SeznamPlacanoMode.UNKNOWN;
+    private volatile String seznamPlacanoServerUrl = "";
     private String praznikiCheckedDate = "";
     private final List<HitraTipkaTp> cachedHitreTipke = new ArrayList<>();
     private final List<CenikVrVrTp> cachedCenikVrVr = new ArrayList<>();
@@ -565,6 +573,16 @@ public class Globals {
         );
     }
 
+    public interface KronologijaObserver {
+        void onZapis(String finalOpis, int osebaId, int obratId);
+    }
+
+    private volatile KronologijaObserver kronologijaObserver;
+
+    public void setKronologijaObserver(KronologijaObserver observer) {
+        this.kronologijaObserver = observer;
+    }
+
     public void vpisiKronologijoSCasom(String serverUrl, String token, String mobileId, String opisOperacije,
                                        Integer osebaId, Integer obratId, String customDatumUra, String customTimeStr) {
         if (this.kronologIzklop) return;
@@ -584,6 +602,11 @@ public class Globals {
                     ? customTimeStr
                     : new SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(new Date());
             finalOpis = "MAID:" + mob + " " + trimmed + " RosKasa/" + timeStr;
+        }
+
+        KronologijaObserver obs = this.kronologijaObserver;
+        if (obs != null) {
+            obs.onZapis(finalOpis, osId, obId);
         }
 
         String datumUra = (customDatumUra != null && !customDatumUra.trim().isEmpty())
@@ -708,10 +731,42 @@ public class Globals {
     }
 
     /**
-     * Standardiziran vpis napake ali izjeme v kronologijo.
-     * Rezultat v OPIS_OPERACIJE se vedno začne z: "MAID:<MOBILE_ID> Napaka ..."
+     * Standardiziran vpis strežniške / omrežne napake v kronologijo z oznako "OnNapaka"
+     * (skladno z legacy Delphi TfrmKasaMobile.OnNapaka za spremljanje stabilnosti povezave po lokacijah).
+     * Rezultat v OPIS_OPERACIJE: "MAID:<MOBILE_ID> OnNapaka <kontekst>: <opis> RosKasa/<ura>"
+     */
+    public void vpisiOnNapakaKronologija(String kontekst, Throwable t) {
+        String errText = si.ros.RosKasa.soap.RosKasaSoapClient.formatServerException(t);
+        vpisiOnNapakaKronologija(kontekst, errText);
+    }
+
+    public void vpisiOnNapakaKronologija(String kontekst, String sporocilo) {
+        String ctx = (kontekst != null && !kontekst.trim().isEmpty()) ? kontekst.trim() : "";
+        String msg = (sporocilo != null && !sporocilo.trim().isEmpty()) ? sporocilo.trim() : "Neznana napaka";
+        String opis;
+        if (msg.startsWith("OnNapaka")) {
+            opis = msg;
+        } else {
+            opis = ctx.isEmpty() ? ("OnNapaka " + msg) : ("OnNapaka " + ctx + ": " + msg);
+        }
+        vpisiKronologijo(opis);
+    }
+
+    /**
+     * Standardiziran vpis lokalne napake ali izjeme v kronologijo.
+     * Če gre za strežniško/SOAP izjemo, ki jo je RosKasaSoapClient že zabeležil kot "OnNapaka",
+     * zapisa ne podvajamo; če gre za še nezabeleženo omrežno izjemo, jo zapišemo kot "OnNapaka".
      */
     public void vpisiNapakoKronologija(String kontekst, Throwable t) {
+        if (t != null && si.ros.RosKasa.soap.RosKasaSoapClient.isServerExceptionLogged(t)) {
+            return;
+        }
+        if (t != null && si.ros.RosKasa.soap.RosKasaSoapClient.isNetworkOrServerException(t)
+                && (kontekst == null || !kontekst.toLowerCase(Locale.ROOT).contains("bluetooth"))) {
+            si.ros.RosKasa.soap.RosKasaSoapClient.markExceptionAsLogged(t);
+            vpisiOnNapakaKronologija(kontekst, t);
+            return;
+        }
         String errText;
         if (t == null) {
             errText = "Neznana napaka";
@@ -1811,6 +1866,7 @@ public class Globals {
         cachedSortedCenikValid = false;
         cachedHitreTipke.clear();
         nivo4NazivLookup.clear();
+        resetSeznamPlacanoMode();
     }
 
     public void registerNazivForNivo4(int nivo4Id, String naziv) {
@@ -2279,12 +2335,41 @@ public class Globals {
 
     private final java.util.concurrent.ConcurrentHashMap<Integer, BigDecimal> paidRacuniMap = new java.util.concurrent.ConcurrentHashMap<>();
 
+    public synchronized SeznamPlacanoMode getSeznamPlacanoMode(String serverUrl) {
+        String norm = normalizeServerUrlKey(serverUrl);
+        if (!norm.equals(seznamPlacanoServerUrl)) {
+            seznamPlacanoServerUrl = norm;
+            seznamPlacanoMode = SeznamPlacanoMode.UNKNOWN;
+        }
+        return seznamPlacanoMode;
+    }
+
+    public synchronized void updateSeznamPlacanoMode(String serverUrl, SeznamPlacanoMode mode) {
+        seznamPlacanoServerUrl = normalizeServerUrlKey(serverUrl);
+        seznamPlacanoMode = mode != null ? mode : SeznamPlacanoMode.UNKNOWN;
+    }
+
+    public synchronized void resetSeznamPlacanoMode() {
+        seznamPlacanoMode = SeznamPlacanoMode.UNKNOWN;
+    }
+
+    private static String normalizeServerUrlKey(String serverUrl) {
+        return serverUrl != null ? serverUrl.trim().toLowerCase(Locale.ROOT) : "";
+    }
+
     public void setRacunPlacano(int racunId, BigDecimal placano) {
         if (racunId > 0) {
-            if (placano != null && placano.compareTo(BigDecimal.ZERO) > 0) {
+            if (placano != null && placano.compareTo(BigDecimal.ZERO) != 0) {
                 paidRacuniMap.put(racunId, placano);
             } else {
                 paidRacuniMap.remove(racunId);
+            }
+            synchronized (this) {
+                for (RacunSeznamItem item : cachedOpenAccounts) {
+                    if (item != null && item.getRacunId() == racunId) {
+                        item.setPlacano(placano != null ? placano : BigDecimal.ZERO);
+                    }
+                }
             }
         }
     }
@@ -2298,11 +2383,13 @@ public class Globals {
     public boolean isRacunPlacan(int racunId, BigDecimal znesek) {
         if (racunId <= 0) return false;
         BigDecimal p = paidRacuniMap.get(racunId);
-        if (p != null && p.compareTo(BigDecimal.ZERO) > 0) {
+        if (p != null && p.compareTo(BigDecimal.ZERO) != 0) {
             if (znesek != null && znesek.compareTo(BigDecimal.ZERO) > 0) {
                 return p.compareTo(znesek) >= 0;
+            } else if (znesek != null && znesek.compareTo(BigDecimal.ZERO) < 0) {
+                return p.compareTo(znesek) <= 0;
             }
-            return true;
+            return p.compareTo(BigDecimal.ZERO) > 0;
         }
         return false;
     }
@@ -2310,16 +2397,102 @@ public class Globals {
     public void removeRacunPlacano(int racunId) {
         if (racunId > 0) {
             paidRacuniMap.remove(racunId);
+            synchronized (this) {
+                for (RacunSeznamItem item : cachedOpenAccounts) {
+                    if (item != null && item.getRacunId() == racunId) {
+                        item.setPlacano(BigDecimal.ZERO);
+                    }
+                }
+            }
         }
+    }
+
+    /**
+     * Enotno razreševanje efektivnega zneska PLACANO za element seznama:
+     * - SUPPORTED način (placanoPresentInSoap == true): uporabi vrednost iz SOAP odgovora.
+     * - LEGACY način (stari Web Service brez polja PLACANO v RacunSeznamTp): uporabi sedanji
+     *   kaskadni algoritem (DELNI_ZNESEK -> paidRacuniMap -> currentRacun + RACPLACI != 99).
+     */
+    public BigDecimal resolveEffectivePlacano(RacunSeznamItem acc) {
+        if (acc == null) return BigDecimal.ZERO;
+        if (acc.isPlacanoPresentInSoap()) {
+            return acc.getPlacano() != null ? acc.getPlacano() : BigDecimal.ZERO;
+        }
+        if (acc.getPlacano() != null && acc.getPlacano().compareTo(BigDecimal.ZERO) != 0) {
+            return acc.getPlacano();
+        }
+        BigDecimal cached = getRacunPlacano(acc.getRacunId());
+        if (cached != null && cached.compareTo(BigDecimal.ZERO) != 0) {
+            return cached;
+        }
+        RacunTp cur = this.currentRacun;
+        if (cur != null && cur.getRacunId() > 0 && cur.getRacunId() == acc.getRacunId()) {
+            if (cur.getPlacano() != null && cur.getPlacano().compareTo(BigDecimal.ZERO) != 0) {
+                return cur.getPlacano();
+            }
+            if (cur.getRacPlaci() != null) {
+                BigDecimal sumPl = BigDecimal.ZERO;
+                for (PlaciloTp pl : cur.getRacPlaci()) {
+                    if (pl != null && !pl.isRowDeleted() && pl.getPlaciloId() > 0 && pl.getPlaciloId() != 99) {
+                        if (pl.getDelniZnesek() != null && pl.getDelniZnesek().compareTo(BigDecimal.ZERO) != 0) {
+                            sumPl = sumPl.add(pl.getDelniZnesek());
+                        } else if (pl.getZnesek() != null && pl.getZnesek().compareTo(BigDecimal.ZERO) != 0) {
+                            sumPl = sumPl.add(pl.getZnesek());
+                        }
+                    }
+                }
+                if (sumPl.compareTo(BigDecimal.ZERO) != 0) {
+                    return sumPl;
+                }
+            }
+        }
+        return BigDecimal.ZERO;
+    }
+
+    public boolean hasEffectivePayment(RacunSeznamItem acc) {
+        if (acc == null) return false;
+        if (Boolean.TRUE.equals(acc.getIsLocked())) return true;
+        BigDecimal eff = resolveEffectivePlacano(acc);
+        if (eff.compareTo(BigDecimal.ZERO) != 0) return true;
+        if (!acc.isPlacanoPresentInSoap()) {
+            RacunTp cur = this.currentRacun;
+            if (cur != null && cur.getRacunId() > 0 && cur.getRacunId() == acc.getRacunId() && cur.getRacPlaci() != null) {
+                for (PlaciloTp pl : cur.getRacPlaci()) {
+                    if (pl != null && !pl.isRowDeleted() && pl.getPlaciloId() > 0 && pl.getPlaciloId() != 99) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    public boolean isEffectivelyPlacan(RacunSeznamItem acc) {
+        if (acc == null) return false;
+        BigDecimal eff = resolveEffectivePlacano(acc);
+        BigDecimal zn = acc.getZnesek();
+        if (eff.compareTo(BigDecimal.ZERO) != 0) {
+            if (zn != null && zn.compareTo(BigDecimal.ZERO) > 0) {
+                return eff.compareTo(zn) >= 0;
+            } else if (zn != null && zn.compareTo(BigDecimal.ZERO) < 0) {
+                return eff.compareTo(zn) <= 0;
+            }
+            return eff.compareTo(BigDecimal.ZERO) > 0;
+        }
+        return Boolean.TRUE.equals(acc.getIsLocked()) && !acc.isPlacanoPresentInSoap();
+    }
+
+    public boolean isEffectivelyDelnoPlacan(RacunSeznamItem acc) {
+        return hasEffectivePayment(acc) && !isEffectivelyPlacan(acc);
     }
 
     public RacunTp getCurrentRacun() { return currentRacun; }
     public void setCurrentRacun(RacunTp currentRacun) {
         this.currentRacun = currentRacun;
         if (currentRacun != null && currentRacun.getRacunId() > 0) {
-            if (currentRacun.getStatus() == 2) {
+            if (currentRacun.getStatus() >= 2) {
                 removeRacunPlacano(currentRacun.getRacunId());
-            } else if (currentRacun.getPlacano() != null && currentRacun.getPlacano().compareTo(BigDecimal.ZERO) > 0) {
+            } else if (currentRacun.getPlacano() != null && currentRacun.getPlacano().compareTo(BigDecimal.ZERO) != 0) {
                 setRacunPlacano(currentRacun.getRacunId(), currentRacun.getPlacano());
             } else {
                 removeRacunPlacano(currentRacun.getRacunId());

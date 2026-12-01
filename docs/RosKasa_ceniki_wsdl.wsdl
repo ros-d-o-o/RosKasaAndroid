@@ -84,6 +84,7 @@
 <s:element minOccurs="1" maxOccurs="1" name="STATUS" nillable="true" type="s:int"/>
 <s:element minOccurs="1" maxOccurs="1" name="STORNO_RACUN_ID" nillable="true" type="s:int"/>
 <s:element minOccurs="1" maxOccurs="1" name="ZNESEK" nillable="true" type="s:decimal"/>
+<s:element minOccurs="1" maxOccurs="1" name="PLACANO" nillable="true" type="s:decimal"/>
 </s:sequence>
 </s:complexType>
 <s:element name="getOsebaToken">

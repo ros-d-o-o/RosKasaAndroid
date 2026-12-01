@@ -9,8 +9,10 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import si.ros.RosKasa.Globals;
 import si.ros.RosKasa.R;
@@ -60,7 +62,10 @@ public class RacunSeznamAdapter extends RecyclerView.Adapter<RacunSeznamAdapter.
         int kasiralId = item.getKasiral() != null ? item.getKasiral() : 0;
         boolean isMy = kasiralId > 0 && kasiralId == g.getTekocaOsebaId();
         boolean isOpenStatus1 = item.getStatus() != null && item.getStatus() == 1;
-        boolean isPlacano = isRacunPlacan(item);
+        BigDecimal effPlacano = g.resolveEffectivePlacano(item);
+        boolean isPolnoPlacan = g.isEffectivelyPlacan(item);
+        boolean isDelnoPlacan = g.isEffectivelyDelnoPlacan(item);
+        String formattedPlacano = String.format(Locale.getDefault(), "%.2f €", effPlacano);
 
         String ownerLabel = resolveOwnerLabel(kasiralId);
         String naslovRacuna = ownerLabel.isEmpty()
@@ -68,29 +73,57 @@ public class RacunSeznamAdapter extends RecyclerView.Adapter<RacunSeznamAdapter.
                 : ("Račun #" + item.getRacunId() + "  [" + ownerLabel + "]");
         holder.tvRacunId.setText(naslovRacuna);
         holder.tvMarker.setText("Miza: " + (item.getMarker() != null ? item.getMarker() : "-"));
-        holder.tvZnesek.setText(isPlacano && isOpenStatus1
-                ? (item.getFormattedZnesek() + " ✓")
-                : item.getFormattedZnesek());
+
         String statusDesc = item.getStatusDescription();
-        if (isOpenStatus1 && isPlacano) {
-            statusDesc = statusDesc + " • Plačano ✓";
+        int baseBg;
+
+        if (isOpenStatus1) {
+            if (isPolnoPlacan) {
+                holder.tvZnesek.setText(item.getFormattedZnesek() + " ✓");
+                holder.tvZnesek.setTextColor(Color.parseColor("#E8F5E9"));
+                statusDesc = statusDesc + " • Plačano: " + formattedPlacano + " ✓";
+                baseBg = Color.parseColor("#2E7D32"); // Zelena - v celoti plačano / pripravljeno za izpis
+            } else if (isDelnoPlacan) {
+                holder.tvZnesek.setText(item.getFormattedZnesek());
+                holder.tvZnesek.setTextColor(Color.parseColor("#FFF8E1"));
+                BigDecimal zn = item.getZnesek() != null ? item.getZnesek() : BigDecimal.ZERO;
+                BigDecimal ostanek = zn.subtract(effPlacano);
+                if (ostanek.compareTo(BigDecimal.ZERO) > 0) {
+                    statusDesc = String.format(Locale.getDefault(), "%s • Plačano: %.2f € (še %.2f €)",
+                            statusDesc, effPlacano, ostanek);
+                } else {
+                    statusDesc = statusDesc + " • Plačano: " + formattedPlacano;
+                }
+                baseBg = Color.parseColor("#EF6C00"); // Oranžna - delno plačano / zaklenjeno naročilo
+            } else {
+                holder.tvZnesek.setText(item.getFormattedZnesek());
+                holder.tvZnesek.setTextColor(Color.WHITE);
+                if (item.isPlacanoPresentInSoap()) {
+                    statusDesc = statusDesc + " • Plačano: " + formattedPlacano;
+                }
+                if (isMy) {
+                    baseBg = Color.parseColor("#1565C0"); // Modra - moj račun
+                } else if (kasiralId > 0) {
+                    baseBg = Color.parseColor("#B71C1C"); // Rdeča - račun drugega natakarja
+                } else {
+                    baseBg = Color.parseColor("#333333");
+                }
+            }
+        } else {
+            holder.tvZnesek.setText(item.getFormattedZnesek());
+            holder.tvZnesek.setTextColor(Color.parseColor("#E8F5E9"));
+            if (item.isPlacanoPresentInSoap()) {
+                statusDesc = statusDesc + " • Plačano: " + formattedPlacano;
+            }
+            if (isMy) {
+                baseBg = Color.parseColor("#1565C0");
+            } else if (kasiralId > 0) {
+                baseBg = Color.parseColor("#B71C1C");
+            } else {
+                baseBg = Color.parseColor("#333333");
+            }
         }
         holder.tvStatus.setText(statusDesc);
-
-        // Enaka barvna logika kot na Mizah (brez dodatnih SOAP klicev):
-        // 1. ZELENA - odprt račun (STATUS=1), ki je že plačan (pripravljen za izpis)
-        // 2. MODRA  - moj račun (trenutno prijavljen natakar)
-        // 3. RDEČA  - račun drugega natakarja
-        int baseBg;
-        if (isOpenStatus1 && isPlacano) {
-            baseBg = Color.parseColor("#2E7D32"); // Zelena - plačano / zaklenjeno
-        } else if (isMy) {
-            baseBg = Color.parseColor("#1565C0"); // Modra - moj račun
-        } else if (kasiralId > 0) {
-            baseBg = Color.parseColor("#B71C1C"); // Rdeča - račun drugega natakarja
-        } else {
-            baseBg = Color.parseColor("#333333");
-        }
 
         boolean isSelected = (position == selectedPosition);
         if (isSelected) {
@@ -123,25 +156,6 @@ public class RacunSeznamAdapter extends RecyclerView.Adapter<RacunSeznamAdapter.
             }
             lastClickTime = clickTime;
         });
-    }
-
-    private boolean isRacunPlacan(RacunSeznamItem acc) {
-        if (acc == null) return false;
-        if (acc.isPlacan() || acc.hasAnyPayment()) return true;
-        if (acc.getPlacano() != null && acc.getPlacano().compareTo(java.math.BigDecimal.ZERO) != 0) {
-            return true;
-        }
-        Globals g = Globals.getInstance();
-        java.math.BigDecimal cachedPl = g.getRacunPlacano(acc.getRacunId());
-        if (cachedPl != null && cachedPl.compareTo(java.math.BigDecimal.ZERO) != 0) {
-            return true;
-        }
-        si.ros.RosKasa.models.RacunTp cur = g.getCurrentRacun();
-        if (cur != null && cur.getRacunId() == acc.getRacunId()
-                && cur.getPlacano() != null && cur.getPlacano().compareTo(java.math.BigDecimal.ZERO) != 0) {
-            return true;
-        }
-        return false;
     }
 
     private String resolveOwnerLabel(Integer kasiralId) {

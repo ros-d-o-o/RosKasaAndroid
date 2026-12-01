@@ -11,14 +11,27 @@ import org.ksoap2.serialization.SoapObject;
 import org.ksoap2.serialization.SoapSerializationEnvelope;
 import org.ksoap2.transport.HttpTransportSE;
 
+import java.io.EOFException;
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import javax.net.ssl.SSLException;
+import org.ksoap2.transport.HttpResponseException;
+import org.xmlpull.v1.XmlPullParserException;
 
 import si.ros.RosKasa.Globals;
 
@@ -58,16 +71,194 @@ public class RosKasaSoapClient {
     private static final int TIMEOUT_MS = 15000;
     private static final String TAG = "RosKasaSoapClient";
     private static final ExecutorService asyncExecutor = Executors.newCachedThreadPool();
-    private static final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private static volatile Handler mainHandler;
+
+    private static void postToMain(Runnable r) {
+        if (r == null) return;
+        try {
+            if (mainHandler == null) {
+                Looper mainLooper = Looper.getMainLooper();
+                if (mainLooper != null) {
+                    mainHandler = new Handler(mainLooper);
+                }
+            }
+            if (mainHandler != null) {
+                mainHandler.post(r);
+            } else {
+                r.run();
+            }
+        } catch (Throwable ignored) {
+            // V JVM unit testih Looper ni inicializiran
+            r.run();
+        }
+    }
 
     public interface OnSoapErrorListener {
         void onError(String method, String errorMessage);
     }
 
     private static OnSoapErrorListener errorListener;
+    private static final Set<Throwable> loggedServerExceptions =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
 
     public static void setErrorListener(OnSoapErrorListener listener) {
         errorListener = listener;
+    }
+
+    public static boolean isServerExceptionLogged(Throwable t) {
+        if (t == null) return false;
+        Throwable cur = t;
+        int depth = 0;
+        while (cur != null && depth < 6) {
+            if (loggedServerExceptions.contains(cur)) return true;
+            cur = cur.getCause();
+            depth++;
+        }
+        return false;
+    }
+
+    public static boolean markExceptionAsLogged(Throwable t) {
+        if (t == null) return false;
+        if (isServerExceptionLogged(t)) return false;
+        loggedServerExceptions.add(t);
+        return true;
+    }
+
+    private static boolean isKronologijaMethod(String methodName) {
+        return methodName != null && methodName.toLowerCase(Locale.US).contains("kronolog");
+    }
+
+    public static boolean isConnectivityFailure(Throwable t) {
+        Throwable cur = t;
+        int depth = 0;
+        while (cur != null && depth < 6) {
+            if (cur instanceof SocketTimeoutException
+                    || cur instanceof UnknownHostException
+                    || cur instanceof ConnectException
+                    || cur instanceof NoRouteToHostException
+                    || cur instanceof SSLException
+                    || cur instanceof SocketException
+                    || cur instanceof EOFException) {
+                return true;
+            }
+            String m = cur.getMessage();
+            if (m != null) {
+                String low = m.toLowerCase(Locale.US);
+                if (low.contains("timeout") || low.contains("timed out")
+                        || low.contains("failed to connect") || low.contains("unable to resolve host")
+                        || low.contains("network is unreachable") || low.contains("connection reset")
+                        || low.contains("connection refused")) {
+                    return true;
+                }
+            }
+            cur = cur.getCause();
+            depth++;
+        }
+        android.content.Context ctx = Globals.getInstance().getAppContext();
+        return ctx != null && !Globals.isNetworkAvailable(ctx);
+    }
+
+    public static boolean isNetworkOrServerException(Throwable t) {
+        if (isConnectivityFailure(t)) return true;
+        Throwable cur = t;
+        int depth = 0;
+        while (cur != null && depth < 6) {
+            if (cur instanceof HttpResponseException
+                    || cur instanceof IOException
+                    || cur instanceof XmlPullParserException) {
+                return true;
+            }
+            cur = cur.getCause();
+            depth++;
+        }
+        return false;
+    }
+
+    /**
+     * Oblikuje jasen opis sistemske / omrežne napake za kronologijo ("OnNapaka ...").
+     * Posebej obravnava tudi primer, ko ima SocketTimeoutException getMessage() == null.
+     */
+    public static String formatServerException(Throwable t) {
+        if (t == null) return "Neznana napaka";
+
+        Throwable root = t;
+        while (root.getCause() != null && root.getCause() != root) {
+            root = root.getCause();
+        }
+
+        android.content.Context appCtx = Globals.getInstance().getAppContext();
+        boolean offline = (appCtx != null && !Globals.isNetworkAvailable(appCtx));
+
+        String category = "";
+        if (offline) {
+            category = "[NI POVEZAVE NA INTERNET] ";
+        } else if (t instanceof SocketTimeoutException || root instanceof SocketTimeoutException
+                || containsIgnoreCase(t.getMessage(), "timeout") || containsIgnoreCase(t.getMessage(), "timed out")) {
+            category = "[TIMEOUT] ";
+        } else if (t instanceof UnknownHostException || root instanceof UnknownHostException
+                || containsIgnoreCase(t.getMessage(), "unable to resolve host")) {
+            category = "[DNS / NI POVEZAVE] ";
+        } else if (t instanceof ConnectException || root instanceof ConnectException
+                || t instanceof NoRouteToHostException || root instanceof NoRouteToHostException
+                || containsIgnoreCase(t.getMessage(), "failed to connect")
+                || containsIgnoreCase(t.getMessage(), "connection refused")
+                || containsIgnoreCase(t.getMessage(), "network is unreachable")) {
+            category = "[STREZNIK NI DOSEGLJIV] ";
+        } else if (t instanceof SSLException || root instanceof SSLException) {
+            category = "[SSL NAPAKA] ";
+        } else if (t instanceof SocketException || root instanceof SocketException
+                || t instanceof EOFException || root instanceof EOFException) {
+            category = "[PREKINJENA POVEZAVA] ";
+        } else if (t instanceof HttpResponseException) {
+            category = "[HTTP " + ((HttpResponseException) t).getStatusCode() + "] ";
+        } else if (t instanceof XmlPullParserException || root instanceof XmlPullParserException) {
+            category = "[NEVELJAVEN ODGOVOR STREZNIKA] ";
+        }
+
+        String className = t.getClass().getSimpleName();
+        String msg = t.getMessage();
+        if ((msg == null || msg.trim().isEmpty()) && root != t && root.getMessage() != null && !root.getMessage().trim().isEmpty()) {
+            msg = root.getClass().getSimpleName() + ": " + root.getMessage().trim();
+        }
+        if (msg == null || msg.trim().isEmpty()) {
+            if (t instanceof SocketTimeoutException || root instanceof SocketTimeoutException) {
+                return category + className + " (timeout)";
+            }
+            return category + className;
+        }
+        return category + className + ": " + msg.trim();
+    }
+
+    private static boolean containsIgnoreCase(String text, String sub) {
+        return text != null && sub != null && text.toLowerCase(Locale.US).contains(sub.toLowerCase(Locale.US));
+    }
+
+    private static void logAndNotifyTransportException(String methodName, String extraInfo, Exception e) {
+        if (isKronologijaMethod(methodName)) return;
+        if (!markExceptionAsLogged(e)) return;
+        String formatted = formatServerException(e);
+        String ctx = (extraInfo != null && !extraInfo.trim().isEmpty())
+                ? ("SOAP " + methodName + " " + extraInfo.trim())
+                : ("SOAP " + methodName);
+        Globals.getInstance().vpisiOnNapakaKronologija(ctx, formatted);
+        if (errorListener != null) {
+            postToMain(() -> errorListener.onError(methodName, formatted));
+        }
+    }
+
+    private static void callSoapTransport(HttpTransportSE transport, String soapAction,
+                                          SoapSerializationEnvelope envelope, String methodName) throws Exception {
+        callSoapTransport(transport, soapAction, envelope, methodName, null);
+    }
+
+    private static void callSoapTransport(HttpTransportSE transport, String soapAction,
+                                          SoapSerializationEnvelope envelope, String methodName, String extraInfo) throws Exception {
+        try {
+            transport.call(soapAction, envelope);
+        } catch (Exception e) {
+            logAndNotifyTransportException(methodName, extraInfo, e);
+            throw e;
+        }
     }
 
     public static void vpisKronologijeAsync(String serverUrl, String token, String mobileId, String opisOperacije, Integer osebaId, Integer obratId) {
@@ -197,8 +388,9 @@ public class RosKasaSoapClient {
 
         OsebaTokenResult result = new OsebaTokenResult();
 
+        boolean transportFailed = false;
         try {
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, "uIme=" + uIme);
 
             if (envelope.bodyIn instanceof SoapFault) {
                 SoapFault fault = (SoapFault) envelope.bodyIn;
@@ -228,16 +420,19 @@ public class RosKasaSoapClient {
                 result.setSuccess(result.getFault() == null || result.getFault().isEmpty());
             }
         } catch (Exception e) {
-            String msg = (e != null && e.getMessage() != null) ? e.getMessage() : (e != null ? e.toString() : "Neznana napaka");
+            transportFailed = isServerExceptionLogged(e);
+            String msg = formatServerException(e);
             String errorMsg = "getOsebaToken napaka: " + msg;
             Log.e(TAG, errorMsg, e);
-            notifyError(methodName, errorMsg);
+            notifyError(methodName, errorMsg, e);
             result.setFault(msg);
             result.setSuccess(false);
         }
 
-        String opis = "Klic getOsebaToken za uIme=" + uIme + " -> " + (result.isSuccess() ? "Uspeh" : "Napaka: " + result.getFault());
-        vpisKronologijeAsync(serverUrl, result.getToken() != null ? result.getToken() : "", "", opis, 0, 0);
+        if (!transportFailed) {
+            String opis = "Klic getOsebaToken za uIme=" + uIme + " -> " + (result.isSuccess() ? "Uspeh" : "Napaka: " + result.getFault());
+            vpisKronologijeAsync(serverUrl, result.getToken() != null ? result.getToken() : "", "", opis, 0, 0);
+        }
 
         return result;
     }
@@ -258,7 +453,7 @@ public class RosKasaSoapClient {
         transport.debug = true;
 
         try {
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, "mobileId=" + mobileId);
             if (transport.requestDump != null) Log.d(TAG, methodName + " Request XML: " + transport.requestDump);
             if (transport.responseDump != null) Log.d(TAG, methodName + " Response XML: " + transport.responseDump);
 
@@ -269,10 +464,10 @@ public class RosKasaSoapClient {
             vpisKronologijeAsync(serverUrl, token != null ? token : "", String.valueOf(mobileId), opis, 0, 0);
             return true;
         } catch (Exception e) {
-            String msg = (e != null && e.getMessage() != null) ? e.getMessage() : (e != null ? e.toString() : "Neznana napaka");
+            String msg = formatServerException(e);
             String errorMsg = "aktivirajMobile napaka: " + msg;
             Log.e(TAG, errorMsg, e);
-            notifyError(methodName, errorMsg);
+            notifyError(methodName, errorMsg, e);
             throw e;
         }
     }
@@ -299,15 +494,16 @@ public class RosKasaSoapClient {
         MobileSetupTp setup = new MobileSetupTp();
 
         try {
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, "mobileId=" + (mobileId > 0 ? mobileId : 1));
             if (transport.requestDump != null) Log.d(TAG, methodName + " Request XML: " + transport.requestDump);
             if (transport.responseDump != null) Log.d(TAG, methodName + " Response XML: " + transport.responseDump);
 
             if (envelope.bodyIn instanceof SoapFault) {
                 SoapFault fault = (SoapFault) envelope.bodyIn;
                 String faultMsg = "SoapFault: " + fault.faultstring;
-                notifyError(methodName, faultMsg);
-                throw new Exception(faultMsg);
+                Exception faultEx = new Exception(faultMsg);
+                notifyError(methodName, faultMsg, faultEx);
+                throw faultEx;
             }
 
             if (envelope.bodyIn instanceof SoapObject) {
@@ -362,13 +558,10 @@ public class RosKasaSoapClient {
             vpisKronologijeDebugL2Async(serverUrl, token, String.valueOf(finalMobId), opis, 0, obratId);
 
         } catch (Exception e) {
-            String msg = (e != null && e.getMessage() != null) ? e.getMessage() : (e != null ? e.toString() : "Neznana napaka");
+            String msg = formatServerException(e);
             String errorMsg = "getAppConfig napaka: " + msg;
             Log.e(TAG, errorMsg, e);
-            notifyError(methodName, errorMsg);
-
-            String opis = "Klic getAppConfig NAPAKA: " + msg;
-            vpisKronologijeAsync(serverUrl, token, "", opis, 0, 0);
+            notifyError(methodName, errorMsg, e);
 
             throw e;
         }
@@ -583,7 +776,7 @@ public class RosKasaSoapClient {
         List<CenikListAdapter.CenikItem> list = new ArrayList<>();
 
         try {
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, "strm=" + stroskovnoId);
             if (transport.requestDump != null) Log.d(TAG, methodName + " Request XML: " + transport.requestDump);
             if (transport.responseDump != null) Log.d(TAG, methodName + " Response XML: " + transport.responseDump);
 
@@ -689,13 +882,10 @@ public class RosKasaSoapClient {
             vpisKronologijeDebugL2Async(serverUrl, token, "", opis, 0, 0);
 
         } catch (Exception e) {
-            String msg = (e != null && e.getMessage() != null) ? e.getMessage() : (e != null ? e.toString() : "Neznana napaka");
+            String msg = formatServerException(e);
             String errorMsg = "getCenik napaka: " + msg;
             Log.e(TAG, errorMsg, e);
-            notifyError(methodName, errorMsg);
-
-            String opis = "Klic getCenik NAPAKA: " + msg;
-            vpisKronologijeAsync(serverUrl, token, "", opis, 0, 0);
+            notifyError(methodName, errorMsg, e);
             throw e;
         }
 
@@ -896,7 +1086,7 @@ public class RosKasaSoapClient {
         List<DodatekTp> result = new ArrayList<>();
 
         try {
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, null);
             if (transport.requestDump != null) Log.d(TAG, methodName + " Request XML: " + transport.requestDump);
             if (transport.responseDump != null) Log.d(TAG, methodName + " Response XML: " + transport.responseDump);
             checkResponseFault(envelope, methodName);
@@ -938,9 +1128,9 @@ public class RosKasaSoapClient {
             vpisKronologijeDebugL2Async(serverUrl, token, "", opis, 0, 0);
 
         } catch (Exception e) {
-            String msg = (e != null && e.getMessage() != null) ? e.getMessage() : (e != null ? e.toString() : "Neznana napaka");
+            String msg = formatServerException(e);
             Log.e(TAG, "getDodatki napaka: " + msg, e);
-            notifyError(methodName, "getDodatki napaka: " + msg);
+            notifyError(methodName, "getDodatki napaka: " + msg, e);
             throw e;
         }
 
@@ -998,14 +1188,18 @@ public class RosKasaSoapClient {
             vpisKronologijeDebugL2Async(serverUrl, token, String.valueOf(mobileId), opis, 0, 0);
 
         } catch (Exception e) {
+            if (isConnectivityFailure(e)) {
+                logAndNotifyTransportException(methodName, "mobileId=" + (mobileId > 0 ? mobileId : 1), e);
+                throw e;
+            }
             Log.w(TAG, "getNacPlac2 ni uspel, poskus z getNacPlac fallback: " + e.getMessage());
             try {
                 result = getNacPlac(serverUrl, token);
             } catch (Exception fallbackEx) {
-                String msg = (e != null && e.getMessage() != null) ? e.getMessage() : "Neznana napaka";
-                Log.e(TAG, "getNacPlac2 napaka: " + msg, e);
-                notifyError(methodName, "getNacPlac2 napaka: " + msg);
-                throw e;
+                String msg = formatServerException(fallbackEx);
+                Log.e(TAG, "getNacPlac2 napaka: " + msg, fallbackEx);
+                notifyError(methodName, "getNacPlac2 napaka: " + msg, fallbackEx);
+                throw fallbackEx;
             }
         }
 
@@ -1027,7 +1221,7 @@ public class RosKasaSoapClient {
         transport.debug = true;
 
         List<NacPlacTp> result = new ArrayList<>();
-        transport.call(soapAction, envelope);
+        callSoapTransport(transport, soapAction, envelope, methodName, null);
         checkResponseFault(envelope, methodName);
 
         SoapObject response = null;
@@ -1190,19 +1384,20 @@ public class RosKasaSoapClient {
                                         for (PlaciloTp pl : r.getRacPlaci()) {
                                             if (pl != null && !pl.isRowDeleted() && pl.getPlaciloId() > 0 && pl.getPlaciloId() != 99) {
                                                 imaAktivnoPlacilo = true;
-                                                if (pl.getDelniZnesek() != null && pl.getDelniZnesek().compareTo(BigDecimal.ZERO) > 0) {
+                                                if (pl.getDelniZnesek() != null && pl.getDelniZnesek().compareTo(BigDecimal.ZERO) != 0) {
                                                     sumPl = sumPl.add(pl.getDelniZnesek());
-                                                } else if (pl.getZnesek() != null && pl.getZnesek().compareTo(BigDecimal.ZERO) > 0) {
+                                                } else if (pl.getZnesek() != null && pl.getZnesek().compareTo(BigDecimal.ZERO) != 0) {
                                                     sumPl = sumPl.add(pl.getZnesek());
                                                 }
                                             }
                                         }
-                                        if (sumPl.compareTo(placano) > 0) {
+                                        if (sumPl.abs().compareTo(placano.abs()) > 0) {
                                             placano = sumPl;
                                         }
                                     }
                                     si.setPlacano(placano);
-                                    if (imaAktivnoPlacilo || placano.compareTo(BigDecimal.ZERO) > 0) {
+                                    si.setPlacanoPresentInSoap(true);
+                                    if (imaAktivnoPlacilo || placano.compareTo(BigDecimal.ZERO) != 0) {
                                         si.setIsLocked(true);
                                         Globals.getInstance().setRacunPlacano(r.getRacunId(), placano);
                                     } else {
@@ -1217,9 +1412,33 @@ public class RosKasaSoapClient {
             }
             return list;
         } catch (Exception e) {
+            if (isConnectivityFailure(e)) {
+                logAndNotifyTransportException(methodName, "STATUS=" + status, e);
+                throw e;
+            }
             Log.w(TAG, "getRacuni za mize ni uspel, fallback na getRacuniSeznam: " + e.getMessage());
             return getRacuniSeznam(serverUrl, token, mobileId, status, odDatum, osebaId, strmId);
         }
+    }
+
+    /**
+     * Pametno pridobivanje seznama računov z dvosmerno združljivostjo:
+     * - Na posodobljenih SOAP strežnikih (RacunSeznamTp vsebuje PLACANO) kliče lahki getRacuniSeznam.
+     * - Na starejših SOAP strežnikih brez polja PLACANO za odprte račune (STATUS=1) samodejno
+     *   uporabi sedanji model/algoritem getRacuniForMize (izračun iz RACGLAVA.PLACANO + RACPLACI != 99).
+     */
+    public static List<RacunSeznamItem> getOpenRacuniSmart(String serverUrl, String token, String mobileId, int status, String odDatum, int osebaId, int strmId) throws Exception {
+        Globals g = Globals.getInstance();
+        if (status == 1 && g.getSeznamPlacanoMode(serverUrl) == Globals.SeznamPlacanoMode.LEGACY) {
+            return getRacuniForMize(serverUrl, token, mobileId, status, odDatum, osebaId, strmId);
+        }
+        List<RacunSeznamItem> seznam = getRacuniSeznam(serverUrl, token, mobileId, status, odDatum, osebaId, strmId);
+        if (status == 1 && seznam != null && !seznam.isEmpty()
+                && g.getSeznamPlacanoMode(serverUrl) == Globals.SeznamPlacanoMode.LEGACY) {
+            Log.i(TAG, "Zaznan starejši SOAP strežnik brez polja PLACANO v RacunSeznamTp -> preklop na getRacuniForMize.");
+            return getRacuniForMize(serverUrl, token, mobileId, status, odDatum, osebaId, strmId);
+        }
+        return seznam;
     }
 
     public static List<RacunSeznamItem> getRacuniSeznam(String serverUrl, String token, String mobileId, int status, String odDatum) throws Exception {
@@ -1257,15 +1476,16 @@ public class RosKasaSoapClient {
         List<RacunSeznamItem> list = new ArrayList<>();
 
         try {
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, "STATUS=" + status);
             if (transport.requestDump != null) Log.d(TAG, methodName + " Request XML: " + transport.requestDump);
             if (transport.responseDump != null) Log.d(TAG, methodName + " Response XML: " + transport.responseDump);
 
             if (envelope.bodyIn instanceof SoapFault) {
                 SoapFault fault = (SoapFault) envelope.bodyIn;
                 String faultMsg = "SoapFault: " + fault.faultstring;
-                notifyError(methodName, faultMsg);
-                throw new Exception(faultMsg);
+                Exception faultEx = new Exception(faultMsg);
+                notifyError(methodName, faultMsg, faultEx);
+                throw faultEx;
             }
 
             if (envelope.bodyIn instanceof SoapObject) {
@@ -1294,7 +1514,7 @@ public class RosKasaSoapClient {
                             Object itemObj = racuniObj.getProperty(i);
                             if (itemObj instanceof SoapObject) {
                                 SoapObject itemSoap = (SoapObject) itemObj;
-                                RacunSeznamItem item = parseRacunSeznamItem(itemSoap);
+                                RacunSeznamItem item = parseRacunSeznamItem(itemSoap, serverUrl);
                                 if (item != null) {
                                     list.add(item);
                                 }
@@ -1308,13 +1528,10 @@ public class RosKasaSoapClient {
             vpisKronologijeDebugL2Async(serverUrl, token, mobileId, opis, 0, 0);
 
         } catch (Exception e) {
-            String msg = (e != null && e.getMessage() != null) ? e.getMessage() : (e != null ? e.toString() : "Neznana napaka");
+            String msg = formatServerException(e);
             String errorMsg = "getRacuniSeznam napaka: " + msg;
             Log.e(TAG, errorMsg, e);
-            notifyError(methodName, errorMsg);
-
-            String opis = "Klic getRacuniSeznam NAPAKA: " + msg;
-            vpisKronologijeAsync(serverUrl, token, mobileId, opis, 0, 0);
+            notifyError(methodName, errorMsg, e);
 
             throw e;
         }
@@ -1338,7 +1555,7 @@ public class RosKasaSoapClient {
 
         List<StornoRazlogTp> list = new ArrayList<>();
         try {
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, null);
             if (transport.requestDump != null) Log.d(TAG, methodName + " Request XML: " + transport.requestDump);
             if (transport.responseDump != null) Log.d(TAG, methodName + " Response XML: " + transport.responseDump);
 
@@ -1401,7 +1618,7 @@ public class RosKasaSoapClient {
         List<LojalnostnaTp> list = new ArrayList<>();
 
         try {
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, null);
             if (transport.requestDump != null) Log.d(TAG, methodName + " Request XML: " + transport.requestDump);
             if (transport.responseDump != null) Log.d(TAG, methodName + " Response XML: " + transport.responseDump);
 
@@ -1471,7 +1688,7 @@ public class RosKasaSoapClient {
         GetRacunRsTp result = new GetRacunRsTp();
 
         try {
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, "R:" + racunId);
             if (transport.requestDump != null) Log.d(TAG, methodName + " Request XML: " + transport.requestDump);
             if (transport.responseDump != null) Log.d(TAG, methodName + " Response XML: " + transport.responseDump);
 
@@ -1524,9 +1741,9 @@ public class RosKasaSoapClient {
             Log.d(TAG, opis);
             vpisKronologijeAsync(serverUrl, token, "", opis, 0, 0);
         } catch (Exception e) {
-            String msg = (e != null && e.getMessage() != null) ? e.getMessage() : (e != null ? e.toString() : "Neznana napaka");
+            String msg = formatServerException(e);
             Log.e(TAG, "setLojalnost napaka: " + msg, e);
-            notifyError(methodName, msg);
+            notifyError(methodName, msg, e);
             throw e;
         }
 
@@ -1554,7 +1771,7 @@ public class RosKasaSoapClient {
         GetRacunRsTp result = new GetRacunRsTp();
 
         try {
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, "R:" + racunId);
             if (transport.requestDump != null) Log.d(TAG, methodName + " Request XML: " + transport.requestDump);
             if (transport.responseDump != null) Log.d(TAG, methodName + " Response XML: " + transport.responseDump);
 
@@ -1607,9 +1824,9 @@ public class RosKasaSoapClient {
             Log.d(TAG, opis);
             vpisKronologijeAsync(serverUrl, token, "", opis, 0, 0);
         } catch (Exception e) {
-            String msg = (e != null && e.getMessage() != null) ? e.getMessage() : (e != null ? e.toString() : "Neznana napaka");
+            String msg = formatServerException(e);
             Log.e(TAG, "natisniHod napaka: " + msg, e);
-            notifyError(methodName, msg);
+            notifyError(methodName, msg, e);
             throw e;
         }
 
@@ -1645,7 +1862,7 @@ public class RosKasaSoapClient {
 
         StornoResult res = new StornoResult();
         try {
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, "R:" + racunId);
             if (transport.requestDump != null) Log.d(TAG, methodName + " Request XML: " + transport.requestDump);
             if (transport.responseDump != null) Log.d(TAG, methodName + " Response XML: " + transport.responseDump);
 
@@ -1684,11 +1901,11 @@ public class RosKasaSoapClient {
             vpisKronologijeAsync(serverUrl, token, "", opis, 0, 0);
 
         } catch (Exception e) {
-            String msg = (e != null && e.getMessage() != null) ? e.getMessage() : (e != null ? e.toString() : "Neznana napaka");
+            String msg = formatServerException(e);
             Log.e(TAG, "setStornoRacuna napaka: " + msg, e);
             res.setSuccess(false);
             res.setFault(msg);
-            notifyError(methodName, msg);
+            notifyError(methodName, msg, e);
             throw e;
         }
 
@@ -1741,7 +1958,7 @@ public class RosKasaSoapClient {
             String fullEndpoint = formatEndpoint(serverUrl);
             HttpTransportSE transport = new HttpTransportSE(fullEndpoint, TIMEOUT_MS);
             transport.debug = true;
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, null);
             if (transport.requestDump != null) Log.d(TAG, methodName + " Request XML: " + transport.requestDump);
             if (transport.responseDump != null) Log.d(TAG, methodName + " Response XML: " + transport.responseDump);
 
@@ -1749,7 +1966,9 @@ public class RosKasaSoapClient {
                 SoapFault fault = (SoapFault) envelope.bodyIn;
                 String faultMsg = "SoapFault: " + fault.faultstring;
                 Log.e(TAG, methodName + " SoapFault: " + faultMsg);
-                throw new Exception(faultMsg);
+                Exception faultEx = new Exception(faultMsg);
+                notifyError(methodName, faultMsg, faultEx);
+                throw faultEx;
             }
 
             if (envelope.bodyIn instanceof SoapObject) {
@@ -1890,7 +2109,7 @@ public class RosKasaSoapClient {
             String fullEndpoint = formatEndpoint(serverUrl);
             HttpTransportSE transport = new HttpTransportSE(fullEndpoint, TIMEOUT_MS);
             transport.debug = true;
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, null);
             if (transport.requestDump != null) Log.d(TAG, methodName + " Request XML: " + transport.requestDump);
             if (transport.responseDump != null) Log.d(TAG, methodName + " Response XML: " + transport.responseDump);
 
@@ -1898,7 +2117,9 @@ public class RosKasaSoapClient {
                 SoapFault fault = (SoapFault) envelope.bodyIn;
                 String faultMsg = "SoapFault: " + fault.faultstring;
                 Log.e(TAG, methodName + " SoapFault: " + faultMsg);
-                throw new Exception(faultMsg);
+                Exception faultEx = new Exception(faultMsg);
+                notifyError(methodName, faultMsg, faultEx);
+                throw faultEx;
             }
 
             if (envelope.bodyIn instanceof SoapObject) {
@@ -2043,7 +2264,7 @@ public class RosKasaSoapClient {
             envelope.setOutputSoapObject(request);
 
             HttpTransportSE transport = new HttpTransportSE(serverUrl, TIMEOUT_MS);
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, "prijavaId=" + prijavaId);
 
             if (envelope.bodyIn instanceof SoapObject) {
                 SoapObject response = (SoapObject) envelope.bodyIn;
@@ -2087,7 +2308,7 @@ public class RosKasaSoapClient {
             SoapSerializationEnvelope envelope = createEnvelope(request);
             String fullEndpoint = formatEndpoint(serverUrl);
             HttpTransportSE transport = new HttpTransportSE(fullEndpoint, TIMEOUT_MS);
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, "R:" + racunId);
 
             if (envelope.bodyIn instanceof SoapObject) {
                 SoapObject response = (SoapObject) envelope.bodyIn;
@@ -2199,12 +2420,12 @@ public class RosKasaSoapClient {
             String fullEndpoint = formatEndpoint(serverUrl);
             HttpTransportSE transport = new HttpTransportSE(fullEndpoint, TIMEOUT_MS);
             transport.debug = true;
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, "R:" + req.getStevilkaRacuna());
             if (envelope.bodyIn instanceof SoapFault) {
                 SoapFault fault = (SoapFault) envelope.bodyIn;
                 String faultStr = fault.faultstring != null ? fault.faultstring : fault.toString();
                 Log.w(TAG, "setSlipEma SoapFault: " + faultStr);
-                Globals.getInstance().vpisiNapakoKronologija("setSlipEma SoapFault", faultStr);
+                Globals.getInstance().vpisiOnNapakaKronologija("SOAP setSlipEma R:" + req.getStevilkaRacuna(), "SoapFault: " + faultStr);
                 return false;
             }
             if (envelope.bodyIn instanceof SoapObject) {
@@ -2252,13 +2473,13 @@ public class RosKasaSoapClient {
             envelope.setOutputSoapObject(request);
 
             HttpTransportSE transport = new HttpTransportSE(serverUrl, TIMEOUT_MS);
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, "R:" + racunId);
 
             if (envelope.bodyIn instanceof SoapFault) {
                 SoapFault fault = (SoapFault) envelope.bodyIn;
                 String faultMsg = methodName + " SoapFault: " + fault.faultstring;
                 Log.e(TAG, faultMsg);
-                Globals.getInstance().vpisiKronologijoDebugL0(faultMsg);
+                Globals.getInstance().vpisiOnNapakaKronologija("SOAP " + methodName + " R:" + racunId, "SoapFault: " + fault.faultstring);
                 return list;
             }
 
@@ -2319,13 +2540,13 @@ public class RosKasaSoapClient {
             envelope.setOutputSoapObject(request);
 
             HttpTransportSE transport = new HttpTransportSE(serverUrl, TIMEOUT_MS);
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, "R:" + racunId);
 
             if (envelope.bodyIn instanceof SoapFault) {
                 SoapFault fault = (SoapFault) envelope.bodyIn;
                 String faultMsg = methodName + " SoapFault: " + fault.faultstring;
                 Log.e(TAG, faultMsg);
-                Globals.getInstance().vpisiKronologijoDebugL0(faultMsg);
+                Globals.getInstance().vpisiOnNapakaKronologija("SOAP " + methodName + " R:" + racunId, "SoapFault: " + fault.faultstring);
                 return list;
             }
 
@@ -2378,13 +2599,13 @@ public class RosKasaSoapClient {
             envelope.setOutputSoapObject(request);
 
             HttpTransportSE transport = new HttpTransportSE(serverUrl, TIMEOUT_MS);
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, "akcijaId=" + akcijaId);
 
             if (envelope.bodyIn instanceof SoapFault) {
                 SoapFault fault = (SoapFault) envelope.bodyIn;
                 String faultMsg = methodName + " SoapFault: " + fault.faultstring;
                 Log.e(TAG, faultMsg);
-                Globals.getInstance().vpisiKronologijoDebugL0(faultMsg);
+                Globals.getInstance().vpisiOnNapakaKronologija("SOAP " + methodName + " akcijaId=" + akcijaId, "SoapFault: " + fault.faultstring);
                 return null;
             }
 
@@ -2411,7 +2632,9 @@ public class RosKasaSoapClient {
         } catch (Exception e) {
             String errMsg = methodName + " napaka za akcijaId=" + akcijaId + ": " + e.getMessage();
             Log.w(TAG, errMsg, e);
-            Globals.getInstance().vpisiKronologijoDebugL0(errMsg);
+            if (!isServerExceptionLogged(e)) {
+                Globals.getInstance().vpisiKronologijoDebugL0(errMsg);
+            }
         }
         return null;
     }
@@ -2507,7 +2730,7 @@ public class RosKasaSoapClient {
             String fullEndpoint = formatEndpoint(serverUrl);
             HttpTransportSE transport = new HttpTransportSE(fullEndpoint, TIMEOUT_MS);
             transport.debug = true;
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, "R:" + izpisan.getRacunId());
             if (transport.requestDump != null) Log.d(TAG, methodName + " Request XML: " + transport.requestDump);
             if (transport.responseDump != null) Log.d(TAG, methodName + " Response XML: " + transport.responseDump);
 
@@ -2515,10 +2738,9 @@ public class RosKasaSoapClient {
                 SoapFault fault = (SoapFault) envelope.bodyIn;
                 String faultMsg = "SoapFault: " + fault.faultstring;
                 Log.e(TAG, methodName + " SoapFault: " + faultMsg);
-                Globals.getInstance().vpisiKronologijoDebugL1(serverUrl, token, "",
-                        "ws.insertIzpisan SoapFault R:" + izpisan.getRacunId() + " " + faultMsg,
-                        izpisan.getOsebaId(), izpisan.getTocilnicaId());
-                throw new Exception(faultMsg);
+                Exception faultEx = new Exception(faultMsg);
+                notifyError(methodName + " R:" + izpisan.getRacunId(), faultMsg, faultEx);
+                throw faultEx;
             }
 
             if (envelope.bodyIn instanceof SoapObject) {
@@ -2604,7 +2826,7 @@ public class RosKasaSoapClient {
         try {
             HttpTransportSE transport = new HttpTransportSE(fullEndpoint, TIMEOUT_MS);
             transport.debug = true;
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, "report=" + report);
             if (transport.requestDump != null) Log.d(TAG, methodName + " Request XML: " + transport.requestDump);
             if (transport.responseDump != null) Log.d(TAG, methodName + " Response XML: " + transport.responseDump);
 
@@ -2612,7 +2834,9 @@ public class RosKasaSoapClient {
                 SoapFault fault = (SoapFault) envelope.bodyIn;
                 String faultMsg = "SoapFault: " + fault.faultstring;
                 Log.e(TAG, methodName + " SoapFault: " + faultMsg);
-                throw new Exception(faultMsg);
+                Exception faultEx = new Exception(faultMsg);
+                notifyError(methodName, faultMsg, faultEx);
+                throw faultEx;
             }
 
             SoapReportResult result = new SoapReportResult();
@@ -2690,7 +2914,7 @@ public class RosKasaSoapClient {
         try {
             HttpTransportSE transport = new HttpTransportSE(fullEndpoint, TIMEOUT_MS);
             transport.debug = true;
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, "strm=" + strm);
             if (transport.requestDump != null) Log.d(TAG, methodName + " Request XML: " + transport.requestDump);
             if (transport.responseDump != null) Log.d(TAG, methodName + " Response XML: " + transport.responseDump);
 
@@ -2698,7 +2922,9 @@ public class RosKasaSoapClient {
                 SoapFault fault = (SoapFault) envelope.bodyIn;
                 String faultMsg = "SoapFault: " + fault.faultstring;
                 Log.e(TAG, methodName + " SoapFault: " + faultMsg);
-                throw new Exception(faultMsg);
+                Exception faultEx = new Exception(faultMsg);
+                notifyError(methodName, faultMsg, faultEx);
+                throw faultEx;
             }
 
             SoapReportResult result = new SoapReportResult();
@@ -2782,7 +3008,7 @@ public class RosKasaSoapClient {
         try {
             HttpTransportSE transport = new HttpTransportSE(fullEndpoint, TIMEOUT_MS);
             transport.debug = true;
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, "marker=" + marker);
             if (transport.requestDump != null) Log.d(TAG, methodName + " Request XML: " + transport.requestDump);
             if (transport.responseDump != null) Log.d(TAG, methodName + " Response XML: " + transport.responseDump);
 
@@ -2790,7 +3016,9 @@ public class RosKasaSoapClient {
                 SoapFault fault = (SoapFault) envelope.bodyIn;
                 String faultMsg = "SoapFault: " + fault.faultstring;
                 Log.e(TAG, methodName + " SoapFault: " + faultMsg);
-                throw new Exception(faultMsg);
+                Exception faultEx = new Exception(faultMsg);
+                notifyError(methodName, faultMsg, faultEx);
+                throw faultEx;
             }
 
             String fault = "";
@@ -2834,7 +3062,7 @@ public class RosKasaSoapClient {
         try {
             HttpTransportSE transport = new HttpTransportSE(fullEndpoint, TIMEOUT_MS);
             transport.debug = true;
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, null);
 
             List<DelovniNalogTp> list = new ArrayList<>();
             if (envelope.bodyIn instanceof SoapObject) {
@@ -2915,15 +3143,16 @@ public class RosKasaSoapClient {
         List<HitraTipkaTp> list = new ArrayList<>();
 
         try {
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, "pos=" + stroskovnoId);
             if (transport.requestDump != null) Log.d(TAG, methodName + " Request XML: " + transport.requestDump);
             if (transport.responseDump != null) Log.d(TAG, methodName + " Response XML: " + transport.responseDump);
 
             if (envelope.bodyIn instanceof SoapFault) {
                 SoapFault fault = (SoapFault) envelope.bodyIn;
                 String faultMsg = "SoapFault: " + fault.faultstring;
-                notifyError(methodName, faultMsg);
-                throw new Exception(faultMsg);
+                Exception faultEx = new Exception(faultMsg);
+                notifyError(methodName, faultMsg, faultEx);
+                throw faultEx;
             }
 
             if (envelope.bodyIn instanceof SoapObject) {
@@ -2966,13 +3195,10 @@ public class RosKasaSoapClient {
             vpisKronologijeDebugL2Async(serverUrl, token, "", opis, 0, 0);
 
         } catch (Exception e) {
-            String msg = (e != null && e.getMessage() != null) ? e.getMessage() : (e != null ? e.toString() : "Neznana napaka");
+            String msg = formatServerException(e);
             String errorMsg = "getHitreTipke napaka: " + msg;
             Log.e(TAG, errorMsg, e);
-            notifyError(methodName, errorMsg);
-
-            String opis = "Klic getHitreTipke NAPAKA: " + msg;
-            vpisKronologijeAsync(serverUrl, token, "", opis, 0, 0);
+            notifyError(methodName, errorMsg, e);
 
             throw e;
         }
@@ -3061,7 +3287,7 @@ public class RosKasaSoapClient {
         transport.debug = true;
 
         try {
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, null);
             if (transport.requestDump != null) Log.d(TAG, methodName + " Request XML: " + transport.requestDump);
             if (transport.responseDump != null) Log.d(TAG, methodName + " Response XML: " + transport.responseDump);
 
@@ -3119,8 +3345,9 @@ public class RosKasaSoapClient {
             SoapFault fault = (SoapFault) envelope.bodyIn;
             String faultText = fault.faultstring != null ? fault.faultstring : fault.toString();
             String errorMsg = "SoapFault v " + methodName + ": " + faultText;
-            notifyError(methodName, errorMsg);
-            throw new Exception(errorMsg);
+            Exception faultEx = new Exception(errorMsg);
+            notifyError(methodName, errorMsg, faultEx);
+            throw faultEx;
         }
 
         if (envelope.bodyIn instanceof SoapObject) {
@@ -3136,10 +3363,26 @@ public class RosKasaSoapClient {
             String faultStr = getPropertyStringSafe(body, "fault");
             if (faultStr != null && !faultStr.isEmpty()) {
                 String errorMsg = "SERVER FAULT v " + methodName + ": " + faultStr;
-                notifyError(methodName, errorMsg);
-                throw new Exception(errorMsg);
+                Exception faultEx = new Exception(errorMsg);
+                notifyError(methodName, errorMsg, faultEx);
+                throw faultEx;
             }
         }
+    }
+
+    private static boolean hasSoapPropertyIgnoreCase(SoapObject soap, String name) {
+        if (soap == null || name == null) return false;
+        if (soap.hasProperty(name)) {
+            return true;
+        }
+        for (int i = 0; i < soap.getPropertyCount(); i++) {
+            PropertyInfo info = new PropertyInfo();
+            soap.getPropertyInfo(i, info);
+            if (info.name != null && info.name.equalsIgnoreCase(name)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String getPropertyStringSafe(SoapObject soap, String name) {
@@ -3283,25 +3526,45 @@ public class RosKasaSoapClient {
     }
 
     private static void notifyError(String method, String errorMsg) {
+        notifyError(method, errorMsg, null);
+    }
+
+    private static void notifyError(String method, String errorMsg, Throwable cause) {
+        if (cause != null && isServerExceptionLogged(cause)) {
+            return;
+        }
+        if (cause != null) {
+            markExceptionAsLogged(cause);
+        }
         if (errorMsg == null) errorMsg = "Neznana napaka (null)";
         final String finalMsg = errorMsg;
-        // Centralni vpis SOAP napak v kronologijo kot "MAID:<ID> Napaka SOAP ..." (brez rekurzije za vpisKronologije)
-        if (method == null || !method.toLowerCase(Locale.US).contains("kronolog")) {
-            Globals.getInstance().vpisiNapakoKronologija("SOAP " + (method != null ? method : ""), finalMsg);
+        // Centralni vpis SOAP / strežniških napak v kronologijo (brez rekurzije za vpisKronologije)
+        // Za sistemske izjeme in SoapFault zapiše "OnNapaka SOAP ...", za poslovne validacije ("SERVER FAULT") pa "Napaka SOAP ..."
+        if (!isKronologijaMethod(method)) {
+            String ctx = "SOAP " + (method != null ? method : "");
+            if (finalMsg.startsWith("SERVER FAULT")) {
+                Globals.getInstance().vpisiNapakoKronologija(ctx, finalMsg);
+            } else {
+                Globals.getInstance().vpisiOnNapakaKronologija(ctx, finalMsg);
+            }
         }
         if (errorListener != null) {
-            mainHandler.post(() -> errorListener.onError(method, finalMsg));
+            postToMain(() -> errorListener.onError(method, finalMsg));
         }
     }
 
-    private static RacunSeznamItem parseRacunSeznamItem(SoapObject soap) {
+    public static RacunSeznamItem parseRacunSeznamItem(SoapObject soap) {
+        return parseRacunSeznamItem(soap, null);
+    }
+
+    public static RacunSeznamItem parseRacunSeznamItem(SoapObject soap, String serverUrl) {
         if (soap == null) return null;
         RacunSeznamItem item = new RacunSeznamItem();
 
         String racunIdStr = getPropertyStringSafe(soap, "RACUN_ID");
         if (racunIdStr != null) {
             try {
-                item.setRacunId(Integer.parseInt(racunIdStr));
+                item.setRacunId(Integer.parseInt(racunIdStr.trim()));
             } catch (Exception ignored) {}
         }
 
@@ -3313,51 +3576,73 @@ public class RosKasaSoapClient {
         String statusStr = getPropertyStringSafe(soap, "STATUS");
         if (statusStr != null) {
             try {
-                item.setStatus(Integer.parseInt(statusStr));
+                item.setStatus(Integer.parseInt(statusStr.trim()));
             } catch (Exception ignored) {}
         }
 
         String kasiralStr = getPropertyStringSafe(soap, "KASIRAL");
         if (kasiralStr != null) {
             try {
-                item.setKasiral(Integer.parseInt(kasiralStr));
+                item.setKasiral(Integer.parseInt(kasiralStr.trim()));
             } catch (Exception ignored) {}
         }
 
         String stornoStr = getPropertyStringSafe(soap, "STORNO_RACUN_ID");
         if (stornoStr != null) {
             try {
-                item.setStornoRacunId(Integer.parseInt(stornoStr));
+                item.setStornoRacunId(Integer.parseInt(stornoStr.trim()));
             } catch (Exception ignored) {}
         }
 
         String stornoOrigStr = getPropertyStringSafe(soap, "STORNO_ORIGINAL");
         if (stornoOrigStr != null) {
             try {
-                item.setStornoOriginal(Integer.parseInt(stornoOrigStr));
+                item.setStornoOriginal(Integer.parseInt(stornoOrigStr.trim()));
             } catch (Exception ignored) {}
         }
 
         String znesekStr = getPropertyStringSafe(soap, "ZNESEK");
         if (znesekStr != null) {
             try {
-                item.setZnesek(new BigDecimal(znesekStr));
+                item.setZnesek(new BigDecimal(znesekStr.replace(",", ".").trim()));
             } catch (Exception ignored) {}
         }
 
-        String placanoStr = getPropertyStringSafe(soap, "PLACANO");
-        if (placanoStr != null) {
-            try {
-                item.setPlacano(new BigDecimal(placanoStr.replace(",", ".").trim()));
-            } catch (Exception ignored) {}
-        }
-        if (item.getPlacano() == null || item.getPlacano().compareTo(BigDecimal.ZERO) <= 0) {
+        boolean hasPlacanoProp = hasSoapPropertyIgnoreCase(soap, "PLACANO");
+        if (hasPlacanoProp) {
+            item.setPlacanoPresentInSoap(true);
+            if (serverUrl != null && !serverUrl.trim().isEmpty()) {
+                Globals.getInstance().updateSeznamPlacanoMode(serverUrl, Globals.SeznamPlacanoMode.SUPPORTED);
+            }
+            String placanoStr = getPropertyStringSafe(soap, "PLACANO");
+            BigDecimal parsedPlacano = BigDecimal.ZERO;
+            if (placanoStr != null && !placanoStr.trim().isEmpty()) {
+                try {
+                    parsedPlacano = new BigDecimal(placanoStr.replace(",", ".").trim());
+                } catch (Exception ignored) {}
+            }
+            item.setPlacano(parsedPlacano);
+
+            if (item.getRacunId() > 0) {
+                if (item.getStatus() != null && item.getStatus() == 1
+                        && parsedPlacano.compareTo(BigDecimal.ZERO) != 0) {
+                    Globals.getInstance().setRacunPlacano(item.getRacunId(), parsedPlacano);
+                } else {
+                    Globals.getInstance().removeRacunPlacano(item.getRacunId());
+                }
+            }
+        } else {
+            item.setPlacanoPresentInSoap(false);
+            if (serverUrl != null && !serverUrl.trim().isEmpty()) {
+                Globals.getInstance().updateSeznamPlacanoMode(serverUrl, Globals.SeznamPlacanoMode.LEGACY);
+            }
             String delniStr = getPropertyStringSafe(soap, "DELNI_ZNESEK");
-            if (delniStr != null) {
+            if (delniStr != null && !delniStr.trim().isEmpty()) {
                 try {
                     item.setPlacano(new BigDecimal(delniStr.replace(",", ".").trim()));
                 } catch (Exception ignored) {}
             }
+            // V LEGACY načinu NE brišemo Globals.paidRacuniMap — vzdržujeta ga getRacuniForMize in setCurrentRacun!
         }
 
         String zaklenjenoStr = getPropertyStringSafe(soap, "ZAKLENJENO");
@@ -3389,7 +3674,7 @@ public class RosKasaSoapClient {
         transport.debug = true;
 
         try {
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, "R:" + racunId);
             if (transport.requestDump != null) Log.d(TAG, methodName + " Request XML: " + transport.requestDump);
             if (transport.responseDump != null) Log.d(TAG, methodName + " Response XML: " + transport.responseDump);
             checkResponseFault(envelope, methodName);
@@ -3445,7 +3730,7 @@ public class RosKasaSoapClient {
         RacunTp racun = null;
 
         try {
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, "R:" + racunId);
             if (transport.requestDump != null) Log.d(TAG, methodName + " Request XML: " + transport.requestDump);
             if (transport.responseDump != null) Log.d(TAG, methodName + " Response XML: " + transport.responseDump);
             checkResponseFault(envelope, methodName);
@@ -3511,10 +3796,9 @@ public class RosKasaSoapClient {
             vpisKronologijeDebugL2Async(serverUrl, token, "", opis, 0, 0);
 
         } catch (Exception e) {
-            String msg = (e != null && e.getMessage() != null) ? e.getMessage() : (e != null ? e.toString() : "Neznana napaka");
+            String msg = formatServerException(e);
             Log.e(TAG, "getRacun napaka: " + msg, e);
-            notifyError(methodName, "getRacun napaka: " + msg);
-            vpisKronologijeAsync(serverUrl, token, "", "Klic getRacun NAPAKA: R:" + racunId + " " + msg, 0, 0);
+            notifyError(methodName + " R:" + racunId, "getRacun napaka: " + msg, e);
             throw e;
         }
 
@@ -3541,18 +3825,19 @@ public class RosKasaSoapClient {
         GetRacunRsTp result = new GetRacunRsTp();
 
         try {
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, "R:" + (racun != null ? racun.getRacunId() : 0));
             if (transport.requestDump != null) Log.d(TAG, methodName + " Request XML: " + transport.requestDump);
             if (transport.responseDump != null) Log.d(TAG, methodName + " Response XML: " + transport.responseDump);
 
             if (envelope.bodyIn instanceof SoapFault) {
                 SoapFault fault = (SoapFault) envelope.bodyIn;
                 String faultStr = fault.faultstring != null ? fault.faultstring : fault.toString();
-                notifyError(methodName, "SoapFault: " + faultStr);
                 if (faultStr.toLowerCase().contains("verzija") || faultStr.toLowerCase().contains("version") || faultStr.toLowerCase().contains("race")) {
                     throw new VersionConflictException(racun.getRacunId(), racun.getVerzijaZapisa(), -1, faultStr);
                 }
-                throw new Exception(faultStr);
+                Exception faultEx = new Exception(faultStr);
+                notifyError(methodName + " R:" + racun.getRacunId(), "SoapFault: " + faultStr, faultEx);
+                throw faultEx;
             }
 
             if (envelope.bodyIn instanceof SoapObject) {
@@ -3603,11 +3888,10 @@ public class RosKasaSoapClient {
             vpisKronologijeAsync(serverUrl, token, String.valueOf(mobileId), opis, 0, 0);
             throw vce;
         } catch (Exception e) {
-            String msg = (e != null && e.getMessage() != null) ? e.getMessage() : (e != null ? e.toString() : "Neznana napaka");
+            String msg = formatServerException(e);
             String opis = "Klic setRacun NAPAKA: R:" + racun.getRacunId() + " " + msg;
             Log.e(TAG, opis, e);
-            notifyError(methodName, opis);
-            vpisKronologijeAsync(serverUrl, token, String.valueOf(mobileId), opis, 0, 0);
+            notifyError(methodName + " R:" + racun.getRacunId(), msg, e);
             throw e;
         }
 
@@ -4737,7 +5021,7 @@ public class RosKasaSoapClient {
         SoapSerializationEnvelope envelope = createEnvelope(request);
         HttpTransportSE transport = new HttpTransportSE(formatEndpoint(serverUrl), TIMEOUT_MS);
         List<NapitninaSkupajItem> result = new ArrayList<>();
-        transport.call(soapAction, envelope);
+        callSoapTransport(transport, soapAction, envelope, methodName, null);
         checkResponseFault(envelope, methodName);
 
         if (envelope.bodyIn instanceof SoapObject) {
@@ -4792,7 +5076,7 @@ public class RosKasaSoapClient {
         SoapSerializationEnvelope envelope = createEnvelope(request);
         HttpTransportSE transport = new HttpTransportSE(formatEndpoint(serverUrl), TIMEOUT_MS);
         List<SkupinaItem> result = new ArrayList<>();
-        transport.call(soapAction, envelope);
+        callSoapTransport(transport, soapAction, envelope, methodName, null);
         checkResponseFault(envelope, methodName);
 
         if (envelope.bodyIn instanceof SoapObject) {
@@ -4849,7 +5133,7 @@ public class RosKasaSoapClient {
         HttpTransportSE transport = new HttpTransportSE(formatEndpoint(serverUrl), TIMEOUT_MS);
         transport.debug = true;
         List<ObrokItem> result = new ArrayList<>();
-        transport.call(soapAction, envelope);
+        callSoapTransport(transport, soapAction, envelope, methodName, null);
         checkResponseFault(envelope, methodName);
 
         if (envelope.bodyIn instanceof SoapObject) {
@@ -4911,7 +5195,7 @@ public class RosKasaSoapClient {
         SoapSerializationEnvelope envelope = createEnvelope(request);
         HttpTransportSE transport = new HttpTransportSE(formatEndpoint(serverUrl), TIMEOUT_MS);
         List<CrmGostItem> result = new ArrayList<>();
-        transport.call(soapAction, envelope);
+        callSoapTransport(transport, soapAction, envelope, methodName, null);
         checkResponseFault(envelope, methodName);
 
         if (envelope.bodyIn instanceof SoapObject) {
@@ -4970,7 +5254,7 @@ public class RosKasaSoapClient {
         SoapSerializationEnvelope envelope = createEnvelope(request);
         HttpTransportSE transport = new HttpTransportSE(formatEndpoint(serverUrl), TIMEOUT_MS);
         CrmInfoResult res = new CrmInfoResult();
-        transport.call(soapAction, envelope);
+        callSoapTransport(transport, soapAction, envelope, methodName, null);
 
         if (envelope.bodyIn instanceof SoapObject) {
             SoapObject response = (SoapObject) envelope.bodyIn;
@@ -5009,7 +5293,7 @@ public class RosKasaSoapClient {
 
             SoapSerializationEnvelope envelope = createEnvelope(request);
             HttpTransportSE transport = new HttpTransportSE(formatEndpoint(serverUrl), TIMEOUT_MS);
-            transport.call(soapAction, envelope);
+            callSoapTransport(transport, soapAction, envelope, methodName, null);
         } catch (Exception e) {
             Log.w(TAG, "gdprLog opozorilo: " + e.getMessage());
         }
@@ -5024,7 +5308,7 @@ public class RosKasaSoapClient {
 
         SoapSerializationEnvelope envelope = createEnvelope(request);
         HttpTransportSE transport = new HttpTransportSE(formatEndpoint(serverUrl), TIMEOUT_MS);
-        transport.call(soapAction, envelope);
+        callSoapTransport(transport, soapAction, envelope, methodName, "R:" + racunId);
 
         if (envelope.bodyIn instanceof SoapObject) {
             SoapObject response = (SoapObject) envelope.bodyIn;
@@ -5049,7 +5333,7 @@ public class RosKasaSoapClient {
 
         SoapSerializationEnvelope envelope = createEnvelope(request);
         HttpTransportSE transport = new HttpTransportSE(formatEndpoint(serverUrl), TIMEOUT_MS);
-        transport.call(soapAction, envelope);
+        callSoapTransport(transport, soapAction, envelope, methodName, "R:" + racunId);
 
         if (envelope.bodyIn instanceof SoapObject) {
             SoapObject response = (SoapObject) envelope.bodyIn;
@@ -5073,7 +5357,7 @@ public class RosKasaSoapClient {
         SoapSerializationEnvelope envelope = createEnvelope(request);
         HttpTransportSE transport = new HttpTransportSE(formatEndpoint(serverUrl), TIMEOUT_MS);
         List<String> result = new ArrayList<>();
-        transport.call(soapAction, envelope);
+        callSoapTransport(transport, soapAction, envelope, methodName, "nivo4Id=" + nivo4Id);
         checkResponseFault(envelope, methodName);
 
         if (envelope.bodyIn instanceof SoapObject) {

@@ -465,7 +465,7 @@ public class NarocilaFragment extends Fragment {
 
     private final Runnable enableEkranSafetyRunnable = () -> {
         if (isOperationInProgress) {
-            Globals.getInstance().vpisiKronologijo("TIMERENABLEEKRAN: Samodejni odklep zaslona (NarocilaFragment)");
+            Globals.getInstance().vpisiOnNapakaKronologija("TIMERENABLEEKRAN", "[TIMEOUT] Samodejni odklep zaslona (NarocilaFragment)");
             enableEkran();
         }
     };
@@ -3380,7 +3380,7 @@ public class NarocilaFragment extends Fragment {
                 int pOseba = vidiVsa ? 0 : g.getTekocaOsebaId();
                 int strmId = (g.getTocilnicaId() != null && g.getTocilnicaId() > 0)
                         ? g.getTocilnicaId() : prefs.getTocilnicaId();
-                List<si.ros.RosKasa.models.RacunSeznamItem> openList = RosKasaSoapClient.getRacuniForMize(
+                List<si.ros.RosKasa.models.RacunSeznamItem> openList = RosKasaSoapClient.getOpenRacuniSmart(
                         prefs.getServerUrl(),
                         prefs.getToken(),
                         prefs.getMobileId(),

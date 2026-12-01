@@ -70,6 +70,7 @@ public class LoginFragment extends Fragment {
             final android.content.Context appCtx = requireContext().getApplicationContext();
             if (!Globals.isNetworkAvailable(requireContext())) {
                 Toast.makeText(requireContext(), "Opozorilo: Ni internetne povezave! Uporabljeni bodo lokalni podatki.", Toast.LENGTH_LONG).show();
+                Globals.getInstance().vpisiOnNapakaKronologija("Zagon CheckPovezava", "[NI POVEZAVE NA INTERNET] Naprava ob zagonu nima internetne povezave");
                 // Tudi brez povezave poskusi prednaložiti lokalno shranjene šifrante
                 executor.execute(() -> si.ros.RosKasa.cache.LocalCacheManager.loadLargeSifrantiIfValid(appCtx));
             } else {
@@ -89,7 +90,9 @@ public class LoginFragment extends Fragment {
                         });
                     } catch (Exception e) {
                         Log.w("LoginFragment", "Napaka pri zagonu getAppConfig/šifranti: " + e.getMessage());
-                        Globals.getInstance().vpisiKronologijo("Napaka pri zagonu RosKasa v" + Globals.getInstance().getAppVersionInfo() + ": " + e.getMessage());
+                        if (!RosKasaSoapClient.isServerExceptionLogged(e)) {
+                            Globals.getInstance().vpisiOnNapakaKronologija("Zagon RosKasa v" + Globals.getInstance().getAppVersionInfo(), e);
+                        }
                     }
                 });
             }
