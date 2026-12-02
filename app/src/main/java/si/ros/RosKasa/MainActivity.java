@@ -41,26 +41,10 @@ public class MainActivity extends AppCompatActivity {
 
         setContentView(R.layout.activity_main);
 
-        // Android 15 / 16 (Pixel 9, targetSdk 36) edge-to-edge zaščita:
+        // Android 15 / 16 (targetSdk 36) edge-to-edge zaščita + UPOSTEVAMZGORAJSPODAJ=D:
         // vsebina ne sme segati pod statusno vrstico (ura, wifi, kamera) ali navigacijsko vrstico
-        WindowInsetsControllerCompat insetsController = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
-        if (insetsController != null) {
-            insetsController.setAppearanceLightStatusBars(false);
-            insetsController.setAppearanceLightNavigationBars(false);
-        }
         View rootContainer = findViewById(R.id.fragmentContainer);
-        if (rootContainer != null) {
-            ViewCompat.setOnApplyWindowInsetsListener(rootContainer, (v, windowInsets) -> {
-                Insets systemBars = windowInsets.getInsets(
-                        WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
-                );
-                Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
-                int bottom = Math.max(systemBars.bottom, ime.bottom);
-                v.setPadding(systemBars.left, systemBars.top, systemBars.right, bottom);
-                return WindowInsetsCompat.CONSUMED;
-            });
-            ViewCompat.requestApplyInsets(rootContainer);
-        }
+        si.ros.RosKasa.ui.UiInsetHelper.applySafePadding(getWindow(), rootContainer);
 
         AppPreferences prefs = new AppPreferences(this);
         g.setServerUrl(prefs.getServerUrl());
@@ -225,6 +209,10 @@ public class MainActivity extends AppCompatActivity {
                 .beginTransaction()
                 .replace(R.id.fragmentContainer, fragment)
                 .commit();
+        View rootContainer = findViewById(R.id.fragmentContainer);
+        if (rootContainer != null) {
+            ViewCompat.requestApplyInsets(rootContainer);
+        }
     }
 
     public interface PaymentResultListener {

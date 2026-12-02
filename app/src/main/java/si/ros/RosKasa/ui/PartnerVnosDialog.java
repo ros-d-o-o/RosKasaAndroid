@@ -54,6 +54,7 @@ public class PartnerVnosDialog {
             dialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         }
+        UiInsetHelper.applySafePadding(dialog);
 
         TextView tvZnesek = dialog.findViewById(R.id.tvPartnerZnesekSubtitle);
         if (zaplacilo != null) {

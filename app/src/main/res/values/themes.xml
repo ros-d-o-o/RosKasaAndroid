@@ -77,6 +77,5 @@
         <item name="android:statusBarColor">@color/pos_header_bg</item>
         <item name="android:navigationBarColor">@color/pos_bg_dark</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:fitsSystemWindows">true</item>
     </style>
 </resources>

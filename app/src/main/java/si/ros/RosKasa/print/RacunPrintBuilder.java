@@ -208,7 +208,11 @@ public class RacunPrintBuilder {
         String stNarocilnice = "";
         if (racun.getRacPlaci() != null) {
             for (PlaciloTp pl : racun.getRacPlaci()) {
-                if (pl != null && pl.getNazivPartner() != null && !pl.getNazivPartner().trim().isEmpty()) {
+                if (pl == null || pl.isRowDeleted()) continue;
+                boolean isHotelKreditPl = (pl.getGostPrijavaId() != null && pl.getGostPrijavaId() > 0)
+                        || (pl.getHisCenikAi() != null && pl.getHisCenikAi() > 0);
+                if (isHotelKreditPl) continue;
+                if (pl.getNazivPartner() != null && !pl.getNazivPartner().trim().isEmpty()) {
                     partnerNaziv = pl.getNazivPartner().trim();
                     partnerNaslov = pl.getNaslovPartner() != null ? pl.getNaslovPartner().trim() : "";
                     partnerDavcna = pl.getDavcnaSt() != null ? pl.getDavcnaSt().trim() : "";
@@ -254,7 +258,7 @@ public class RacunPrintBuilder {
             } else if (printData != null && !printData.getPartnerDavcnaSkupina().isEmpty()) {
                 writeLine(preview, printStream, printData.getPartnerDavcnaSkupina(), false, false, globals);
             }
-            if (!stNarocilnice.isEmpty()) {
+            if (!stNarocilnice.isEmpty() && !"0".equals(stNarocilnice)) {
                 writeLine(preview, printStream, "Št. naročilnice: " + stNarocilnice, false, false, globals);
             }
             // Faktura podatki in klavzula (RACUNISOLAHKOFAKTURE=D, Delphi PrintAll.pas)

@@ -1155,11 +1155,9 @@ public class PlacilaFragment extends Fragment {
             pl.setHisCenikAi(selectedRoom.getHisCenikAi());
             pl.setGostPrijavaId(0);
             pl.setStKartice("SK-" + selectedRoom.getHisCenikAi());
-            pl.setNazivPartner(!selectedRoom.getHisCenikNaziv().isEmpty() ? selectedRoom.getHisCenikNaziv() : selectedRoom.getImeGosta());
         } else {
             pl.setStKartice(String.valueOf(selectedRoom.getProstorId()));
             pl.setGostPrijavaId(selectedRoom.getPrijavaId());
-            pl.setNazivPartner(selectedRoom.getImeGosta());
         }
 
         int tocId = (currentRacun.getTocilnicaId() != null && currentRacun.getTocilnicaId() > 0)
@@ -2620,7 +2618,7 @@ public class PlacilaFragment extends Fragment {
                 if (currentRacun.isZeFiskaliziran()) {
                     // Račun je ŽE fiskaliziran (npr. nedokončan storno po napaki tiskalnika):
                     // spremeni se sme IZKLJUČNO STATUS=2 in STKOPIJ brez pošiljanja pozicij/plačil!
-                    int stKopij = Math.max(1, currentRacun.getStKopij() != null ? currentRacun.getStKopij() : 1);
+                    int stKopij = currentRacun.getStKopij() != null ? Math.max(0, currentRacun.getStKopij()) : 0;
                     response = RosKasaSoapClient.setRacunStatusOnly(serverUrl, token, mobileId, currentRacun, 2, stKopij);
                     currentRacun.setStatus(2);
                     currentRacun.setStKopij(stKopij);

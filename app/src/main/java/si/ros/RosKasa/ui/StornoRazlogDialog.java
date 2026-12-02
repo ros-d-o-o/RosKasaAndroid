@@ -45,6 +45,7 @@ public class StornoRazlogDialog {
         if (dialog.getWindow() != null) {
             dialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         }
+        UiInsetHelper.applySafePadding(dialog.getWindow(), view);
 
         RecyclerView rvRazlogi = view.findViewById(R.id.rvStornoRazlogi);
         ProgressBar pbLoading = view.findViewById(R.id.pbStornoLoading);

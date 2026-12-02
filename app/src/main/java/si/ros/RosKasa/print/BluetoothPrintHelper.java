@@ -48,7 +48,11 @@ public class BluetoothPrintHelper {
     }
 
     public static void printReceiptComplete(Context context, si.ros.RosKasa.models.RacunTp racun, OnPrintListener listener) {
-        PrintDataHandler.printReceiptComplete(context, racun, listener);
+        PrintDataHandler.printReceiptComplete(context, racun, false, listener);
+    }
+
+    public static void printReceiptComplete(Context context, si.ros.RosKasa.models.RacunTp racun, boolean isReprint, OnPrintListener listener) {
+        PrintDataHandler.printReceiptComplete(context, racun, isReprint, listener);
     }
 
     public static void printReceipt(Context context, si.ros.RosKasa.models.RacunTp racun, int stKopij, OnPrintListener listener) {
@@ -174,9 +178,9 @@ public class BluetoothPrintHelper {
                         "RacIzpisanNaServer ws post USPEH R:" + racun.getRacunId(),
                         osebaId, tocilnicaId);
 
-                // Posodobi STATUS (1 -> 2) in/ali STKOPIJ (+1 za 1 kopijo, +2 za 2 kopiji...) na strežniku
-                int oldStKopij = racun.getStKopij() != null ? racun.getStKopij() : 0;
-                int konStKopij = stKopij > 0 ? stKopij : (oldStKopij + 1);
+                // Posodobi STATUS (1 -> 2) in/ali STKOPIJ na strežniku (pri prvem izpisu 1 izvoda ostane STKOPIJ=0!)
+                int oldStKopij = racun.getStKopij() != null ? Math.max(0, racun.getStKopij()) : 0;
+                int konStKopij = Math.max(0, stKopij);
                 int targetStatus = (racun.getStatus() <= 1) ? 2 : racun.getStatus();
                 boolean needsServerUpdate = (racun.getStatus() <= 1) || (konStKopij > oldStKopij);
                 if (needsServerUpdate && racun.getRacunId() > 0) {

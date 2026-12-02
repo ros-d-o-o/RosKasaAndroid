@@ -50,9 +50,17 @@ public class PrintDataHandler {
     private static final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     /**
-     * Glavna vstopna točka za celovito tiskanje računa in vseh dodatkov.
+     * Glavna vstopna točka za celovito tiskanje računa in vseh dodatkov (prvi izpis).
      */
     public static void printReceiptComplete(Context context, RacunTp racun, BluetoothPrintHelper.OnPrintListener listener) {
+        printReceiptComplete(context, racun, false, listener);
+    }
+
+    /**
+     * Glavna vstopna točka za celovito tiskanje računa in vseh dodatkov.
+     * @param isReprint true če gre za ročni ponovni izpis že izpisanega računa (STATUS >= 2), false za prvi izpis (original + morebitne avto-kopije).
+     */
+    public static void printReceiptComplete(Context context, RacunTp racun, boolean isReprint, BluetoothPrintHelper.OnPrintListener listener) {
         if (listener != null) listener.onStart();
 
         executor.execute(() -> {
@@ -74,16 +82,18 @@ public class PrintDataHandler {
 
                 // 1. KASKADA PRIDOBIVANJA PODATKOV (Pre-Print Retrieval) — VEDNO pred Bluetoothom,
                 // da se RACIZPISAN vedno zapiše v bazo tudi ob napaki Bluetooth tiskalnika!
-                globals.vpisiKronologijoDebugL2("PrintDataHandler: Začetek priprave podatkov za R:" + racun.getRacunId());
-                PrintDataWS printData = retrievePrintData(serverUrl, token, racun, globals);
+                globals.vpisiKronologijoDebugL2("PrintDataHandler: Začetek priprave podatkov za R:" + racun.getRacunId() + " isReprint=" + isReprint);
+                PrintDataWS printData = retrievePrintData(serverUrl, token, racun, globals, isReprint);
 
                 int zaPrintKopij = printData.getZaPrintStKopij();
                 int zacStKopij = printData.getZacStKopij();
-                int firstKopijaOznaka = (zacStKopij > 0) ? (zacStKopij + 1) : 0;
+                // Prvi izpis: j=0 je original (oznaka 0), j=1..zaPrintKopij-1 so kopije 1..(zaPrintKopij-1).
+                // Ročni ponovni izpis (isReprint=true): j=0 je Kopija št. (zacStKopij + 1).
+                int firstKopijaOznaka = isReprint ? (zacStKopij + 1) : 0;
                 RacunPrintBuilder.ReceiptResult firstRacResult = RacunPrintBuilder.buildReceipt(racun, globals, firstKopijaOznaka, printData);
                 String textPreviewZaServer = firstRacResult.getTextPreview();
 
-                // RACIZPISAN + posodobitev STKOPIJ (konStKopij = zacStKopij + zaPrintKopij) se MORA zapisati na strežnik neodvisno od stanja Bluetooth tiskalnika!
+                // RACIZPISAN + posodobitev STKOPIJ (pri prvem izpisu 1 izvoda ostane STKOPIJ=0, pri 2 izvodih postane 1, pri ročni kopiji se poveča)
                 int konStKopij = printData.getKonStKopij();
                 BluetoothPrintHelper.sendRacIzpisanNaServer(context, racun, textPreviewZaServer, konStKopij);
 
@@ -173,7 +183,7 @@ public class PrintDataHandler {
                     if (j == 0) {
                         racResult = firstRacResult;
                     } else {
-                        int stKopijeOznaka = (zacStKopij > 0) ? (zacStKopij + j + 1) : j;
+                        int stKopijeOznaka = isReprint ? (zacStKopij + j + 1) : (zacStKopij + j);
                         racResult = RacunPrintBuilder.buildReceipt(racun, globals, stKopijeOznaka, printData);
                     }
 
@@ -243,6 +253,10 @@ public class PrintDataHandler {
      * Kaskadno asinhrono pridobivanje vseh manjkajočih podatkov pred tiskom (skladno z Delphi uPrintData.pas).
      */
     public static PrintDataWS retrievePrintData(String serverUrl, String token, RacunTp racun, Globals globals) {
+        return retrievePrintData(serverUrl, token, racun, globals, false);
+    }
+
+    public static PrintDataWS retrievePrintData(String serverUrl, String token, RacunTp racun, Globals globals, boolean isReprint) {
         PrintDataWS data = new PrintDataWS();
         data.initData();
         data.setRacun(racun);
@@ -252,11 +266,19 @@ public class PrintDataHandler {
         data.setFPodpis(racun.getfPodpis() != null ? racun.getfPodpis().trim() : "");
         data.setFOznakaDu(racun.getfOznakaDu() != null ? racun.getfOznakaDu().trim() : "");
 
-        int zacStk = racun.getStKopij() != null ? racun.getStKopij() : 0;
-        int zaPrintStk = globals.stKopijPlacila(racun);
+        int zacStk = racun.getStKopij() != null ? Math.max(0, racun.getStKopij()) : 0;
+        int zaPrintStk = Math.max(1, globals.stKopijPlacila(racun));
         data.setZacStKopij(zacStk);
         data.setZaPrintStKopij(zaPrintStk);
-        data.setKonStKopij((zacStk == 0 && zaPrintStk > 1) ? zaPrintStk : zacStk + zaPrintStk);
+        // Delphi FormKasaMobile.pas:4587-4601:
+        // RACGLAVA.STKOPIJ hrani število KOPIJ (brez originala):
+        // - prvi izpis (isReprint=false): 1 izvod (gotovina) -> konStKopij=0; 2 izvoda -> konStKopij=1
+        // - ročni ponovni izpis (isReprint=true): poveča števec kopij za zaPrintStk (0->1, 1->2, ...)
+        if (isReprint) {
+            data.setKonStKopij(zacStk + zaPrintStk);
+        } else {
+            data.setKonStKopij(zacStk + Math.max(0, zaPrintStk - 1));
+        }
 
         int stornoId = racun.getStornoRazlogId() != null ? racun.getStornoRazlogId() : 0;
         data.setStornoRazlogId(stornoId);

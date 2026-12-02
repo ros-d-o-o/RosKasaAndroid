@@ -2903,11 +2903,9 @@ public class NarocilaFragment extends Fragment {
                 pl.setHisCenikAi(hotelSoba.getHisCenikAi());
                 pl.setGostPrijavaId(0);
                 pl.setStKartice("SK-" + hotelSoba.getHisCenikAi());
-                pl.setNazivPartner(!hotelSoba.getHisCenikNaziv().isEmpty() ? hotelSoba.getHisCenikNaziv() : hotelSoba.getImeGosta());
             } else {
                 pl.setStKartice(String.valueOf(hotelSoba.getProstorId()));
                 pl.setGostPrijavaId(hotelSoba.getPrijavaId());
-                pl.setNazivPartner(hotelSoba.getImeGosta());
             }
         }
         zakljuciInNatisniHitroPlaciloInterno(pl, nacinNaziv, zaplacilo);

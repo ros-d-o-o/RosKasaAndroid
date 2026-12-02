@@ -46,6 +46,7 @@ public class DelovniNalogiDialog {
             dialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         }
+        UiInsetHelper.applySafePadding(dialog);
 
         EditText etSearchDn = dialog.findViewById(R.id.etSearchDn);
         RecyclerView rvDelovniNalogi = dialog.findViewById(R.id.rvDelovniNalogi);

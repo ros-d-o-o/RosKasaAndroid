@@ -282,6 +282,7 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                 }
 
                 RacunTp racunToPrint = r;
+                final boolean wasAlreadyPrinted = r.getStatus() >= 2;
                 if (r.getStatus() == 1) {
                     boolean isStorno = (r.getStornoRacunId() != null && r.getStornoRacunId() > 0)
                             || (r.getZnesek() != null && r.getZnesek().compareTo(BigDecimal.ZERO) < 0);
@@ -308,7 +309,7 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                     try { mobileId = Integer.parseInt(prefs.getMobileId()); } catch (Exception ignored) {}
                     si.ros.RosKasa.models.GetRacunRsTp resp;
                     if (r.isZeFiskaliziran()) {
-                        int novaKop = Math.max(1, r.getStKopij() != null ? r.getStKopij() : 1);
+                        int novaKop = r.getStKopij() != null ? Math.max(0, r.getStKopij()) : 0;
                         resp = RosKasaSoapClient.setRacunStatusOnly(prefs.getServerUrl(), prefs.getToken(), mobileId, r, 2, novaKop);
                         r.setStatus(2);
                         r.setStKopij(novaKop);
@@ -332,7 +333,7 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                             }
                         }
                         r.setStatus(2);
-                        r.setStKopij(Math.max(1, r.getStKopij() != null ? r.getStKopij() : 1));
+                        r.setStKopij(r.getStKopij() != null ? Math.max(0, r.getStKopij()) : 0);
                         resp = RosKasaSoapClient.setRacun(prefs.getServerUrl(), prefs.getToken(), mobileId, r);
                     }
                     if (resp != null && resp.getRacGlava() != null) {
@@ -354,7 +355,7 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                 mainHandler.post(() -> {
                     if (binding != null) binding.pbLoading.setVisibility(View.GONE);
                     if (getContext() == null) return;
-                    BluetoothPrintHelper.printReceiptComplete(requireContext(), finalToPrint, new BluetoothPrintHelper.OnPrintListener() {
+                    BluetoothPrintHelper.printReceiptComplete(requireContext(), finalToPrint, wasAlreadyPrinted, new BluetoothPrintHelper.OnPrintListener() {
                         @Override
                         public void onStart() {}
 
@@ -765,7 +766,8 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                     }
 
                     racunHolder[0] = r;
-                    int k = (r.getStKopij() != null && r.getStKopij() > 0) ? r.getStKopij() + 1 : 1;
+                    int curStk = r.getStKopij() != null ? Math.max(0, r.getStKopij()) : 0;
+                    int k = (r.getStatus() >= 2) ? (curStk + 1) : 0;
                     stKopijHolder[0] = k;
 
                     RacunPrintBuilder.ReceiptResult printRes =
@@ -804,7 +806,7 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
             Globals.getInstance().vpisiKronologijoDebugL1("IzpisRacuna sprožen (predogled) R:" + r.getRacunId()
                     + " status=" + r.getStatus() + " zn=" + r.getZnesek() + " stornoId=" + r.getStornoRacunId());
             int maxIzpisov = Math.max(1, Globals.getInstance().getMaxIzpisovRacuna());
-            int zeIzpisanih = (r.getStKopij() != null && r.getStKopij() > 0) ? r.getStKopij() : 1;
+            int zeIzpisanih = (r.getStKopij() != null ? Math.max(0, r.getStKopij()) : 0) + 1;
             if (r.getStatus() >= 2 && zeIzpisanih >= maxIzpisov && !Globals.getInstance().isDovoljeno(PraviceConsts.SLahkoPonovnoIzpiseRacun)) {
                 Globals.getInstance().vpisiKronologijoDebugL1("IzpisRacuna BLOKIRAN R:" + r.getRacunId() + " razlog=ni pravice SLahkoPonovnoIzpiseRacun (kopije=" + zeIzpisanih + "/" + maxIzpisov + ")");
                 Toast.makeText(requireContext(), "Nimate pravice za ponovni izpis računa!", Toast.LENGTH_LONG).show();
@@ -812,8 +814,7 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
             }
             dialog.dismiss();
 
-            final int stKopij = stKopijHolder[0];
-
+            final boolean wasAlreadyPrinted = r.getStatus() >= 2;
             final RacunTp[] racunToPrintHolder = new RacunTp[]{r};
 
             binding.pbLoading.setVisibility(View.VISIBLE);
@@ -826,7 +827,7 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                         si.ros.RosKasa.models.GetRacunRsTp resp;
                         if (r.isZeFiskaliziran()) {
                             // Račun je ŽE fiskaliziran -> spremeni izključno STATUS=2 in STKOPIJ!
-                            int novaKop = Math.max(1, stKopij);
+                            int novaKop = r.getStKopij() != null ? Math.max(0, r.getStKopij()) : 0;
                             resp = RosKasaSoapClient.setRacunStatusOnly(prefs.getServerUrl(), prefs.getToken(), mobileId, r, 2, novaKop);
                             r.setStatus(2);
                             r.setStKopij(novaKop);
@@ -852,7 +853,7 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                                 }
                             }
                             r.setStatus(2);
-                            r.setStKopij(Math.max(1, stKopij));
+                            r.setStKopij(r.getStKopij() != null ? Math.max(0, r.getStKopij()) : 0);
                             resp = RosKasaSoapClient.setRacun(prefs.getServerUrl(), prefs.getToken(), mobileId, r);
                         }
                         if (resp != null && resp.getRacGlava() != null) {
@@ -892,7 +893,7 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                     if (getContext() == null) return;
 
                     // [DEBUG-TOAST] Toast.makeText(requireContext(), "Tiskanje računa #" + item.getRacunId() + "...", Toast.LENGTH_SHORT).show();
-                    BluetoothPrintHelper.printReceiptComplete(requireContext(), racunToPrintHolder[0], new BluetoothPrintHelper.OnPrintListener() {
+                    BluetoothPrintHelper.printReceiptComplete(requireContext(), racunToPrintHolder[0], wasAlreadyPrinted, new BluetoothPrintHelper.OnPrintListener() {
                         @Override
                         public void onStart() {}
 
@@ -1320,15 +1321,15 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                                     }
                                 }
 
-                                // 2.1. Ob izpisu storno računa storniran račun dobi STATUS=2 in STKOPIJ=1 na strežniku (Delphi uPrintData.pas:856-871)
+                                // 2.1. Ob izpisu storno računa storniran račun dobi STATUS=2 in STKOPIJ=0 (original še nima kopij)
                                 try {
                                     fetchedStornoRacun.setStatus(2);
-                                    fetchedStornoRacun.setStKopij(1);
+                                    fetchedStornoRacun.setStKopij(0);
                                     int mobileId = 0;
                                     try { mobileId = Integer.parseInt(prefs.getMobileId()); } catch (Exception ignored) {}
                                     RosKasaSoapClient.setRacun(prefs.getServerUrl(), prefs.getToken(), mobileId, fetchedStornoRacun);
                                     Globals.getInstance().vpisiKronologijoDebugL2(prefs.getServerUrl(), prefs.getToken(), prefs.getMobileId(),
-                                            "UpdateInvoiceStatus R:" + stornoRacunId + " na status 2 STKOPIJ:1",
+                                            "UpdateInvoiceStatus R:" + stornoRacunId + " na status 2 STKOPIJ:0",
                                             Globals.getInstance().getTekocaOsebaId(), Globals.getInstance().getTocilnicaId());
                                 } catch (Exception exStatus) {
                                     Log.e("RacuniFragment", "Napaka pri posodobitvi statusa storno računa #" + stornoRacunId + ": " + exStatus.getMessage(), exStatus);
