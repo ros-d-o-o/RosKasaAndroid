@@ -442,11 +442,14 @@ public class Globals {
     // Gemini AI glasovno naročanje (MOBINI: AI_*)
     private boolean aiEnabled = false; // Vklop AI glasovnega naročanja pri mizi
     private String aiGeminiApiKey = ""; // Google Gemini API ključ za glasovno naročanje
-    private String aiGeminiModel = "gemini-3.8-flash"; // Model Gemini za prepoznavo glasovnih naročil
+    private String aiGeminiModel = "gemini-3.8-flash"; // Model Gemini za stari REST način (vad | push)
+    private String aiGeminiLiveModel = "gemini-4-live"; // Model Gemini za novi Live WebSocket način (live_ws)
     private String aiLiveAudioMode = "vad"; // Način zajema zvoka za AI glasovno naročanje (vad | push | live_ws)
+    private boolean aiLiveAudioOutput = false; // Vklop nativnega glasovnega odziva v Live načinu (privzeto N = tihi način)
+    private boolean aiLiveProactiveAudio = false; // Proactive Audio v Live načinu (v1alpha; privzeto N za stabilen v1beta)
     private int aiVadSilenceMs = 700; // Dolžina tišine za konec stavka pri AI (ms)
     private String aiLang = "auto"; // Jezik za AI glasovno prepoznavo naročil (auto | sl | en)
-    private boolean aiTtsEnabled = true; // Glasovni odziv (TTS) AI asistenta
+    private boolean aiTtsEnabled = true; // Glasovni odziv (TTS) AI asistenta (stari REST način)
 
     private final Map<String, String> mobIniValues = new HashMap<>();
 
@@ -1348,8 +1351,19 @@ public class Globals {
         if (kvPairs.containsKey("AI_GEMINI_MODEL") && !kvPairs.get("AI_GEMINI_MODEL").trim().isEmpty()) {
             this.aiGeminiModel = kvPairs.get("AI_GEMINI_MODEL").trim();
         }
+        if (kvPairs.containsKey("AI_GEMINI_LIVE_MODEL") && !kvPairs.get("AI_GEMINI_LIVE_MODEL").trim().isEmpty()) {
+            this.aiGeminiLiveModel = kvPairs.get("AI_GEMINI_LIVE_MODEL").trim();
+        }
         if (kvPairs.containsKey("AI_LIVE_AUDIO_MODE") && !kvPairs.get("AI_LIVE_AUDIO_MODE").trim().isEmpty()) {
             this.aiLiveAudioMode = kvPairs.get("AI_LIVE_AUDIO_MODE").trim().toLowerCase(Locale.US);
+        }
+        if (kvPairs.containsKey("AI_LIVE_AUDIO_OUTPUT")) {
+            String v = kvPairs.get("AI_LIVE_AUDIO_OUTPUT");
+            this.aiLiveAudioOutput = "D".equalsIgnoreCase(v) || "1".equals(v) || "TRUE".equalsIgnoreCase(v);
+        }
+        if (kvPairs.containsKey("AI_LIVE_PROACTIVE_AUDIO")) {
+            String v = kvPairs.get("AI_LIVE_PROACTIVE_AUDIO");
+            this.aiLiveProactiveAudio = "D".equalsIgnoreCase(v) || "1".equals(v) || "TRUE".equalsIgnoreCase(v);
         }
         if (kvPairs.containsKey("AI_VAD_SILENCE_MS")) {
             try {
@@ -1698,8 +1712,15 @@ public class Globals {
     }
     public String getAiGeminiModel() { return (aiGeminiModel != null && !aiGeminiModel.isEmpty()) ? aiGeminiModel : "gemini-3.8-flash"; }
     public void setAiGeminiModel(String aiGeminiModel) { this.aiGeminiModel = (aiGeminiModel != null && !aiGeminiModel.trim().isEmpty()) ? aiGeminiModel.trim() : "gemini-3.8-flash"; }
+    public String getAiGeminiLiveModel() { return (aiGeminiLiveModel != null && !aiGeminiLiveModel.isEmpty()) ? aiGeminiLiveModel : "gemini-4-live"; }
+    public void setAiGeminiLiveModel(String aiGeminiLiveModel) { this.aiGeminiLiveModel = (aiGeminiLiveModel != null && !aiGeminiLiveModel.trim().isEmpty()) ? aiGeminiLiveModel.trim() : "gemini-4-live"; }
     public String getAiLiveAudioMode() { return (aiLiveAudioMode != null && !aiLiveAudioMode.isEmpty()) ? aiLiveAudioMode : "vad"; }
     public void setAiLiveAudioMode(String aiLiveAudioMode) { this.aiLiveAudioMode = aiLiveAudioMode != null ? aiLiveAudioMode.trim().toLowerCase(Locale.US) : "vad"; }
+    public boolean isAiLiveWsMode() { return "live_ws".equalsIgnoreCase(getAiLiveAudioMode()); }
+    public boolean isAiLiveAudioOutput() { return aiLiveAudioOutput; }
+    public void setAiLiveAudioOutput(boolean aiLiveAudioOutput) { this.aiLiveAudioOutput = aiLiveAudioOutput; }
+    public boolean isAiLiveProactiveAudio() { return aiLiveProactiveAudio; }
+    public void setAiLiveProactiveAudio(boolean aiLiveProactiveAudio) { this.aiLiveProactiveAudio = aiLiveProactiveAudio; }
     public int getAiVadSilenceMs() { return aiVadSilenceMs; }
     public void setAiVadSilenceMs(int aiVadSilenceMs) { this.aiVadSilenceMs = Math.max(350, Math.min(5000, aiVadSilenceMs)); }
     public String getAiLang() { return (aiLang != null && !aiLang.isEmpty()) ? aiLang : "auto"; }

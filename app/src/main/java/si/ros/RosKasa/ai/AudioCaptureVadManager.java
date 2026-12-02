@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
+import android.media.audiofx.AcousticEchoCanceler;
 import android.util.Log;
 
 import java.io.ByteArrayOutputStream;
@@ -18,6 +19,7 @@ public class AudioCaptureVadManager {
 
     public interface Listener {
         void onSpeechChunkReady(byte[] wavBytes);
+        default void onPcmChunkReady(byte[] pcm16kLeBytes) {}
         void onAudioLevel(float normalizedLevel);
         void onListeningStateChanged(boolean listening, boolean paused);
         void onError(String message);
@@ -27,6 +29,7 @@ public class AudioCaptureVadManager {
     public static final int SAMPLE_RATE = 16000;
     private static final int CHANNEL_CONFIG = AudioFormat.CHANNEL_IN_MONO;
     private static final int AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT;
+    private static final int STREAM_CHUNK_BYTES = 3200; // 100 ms pri 16 kHz / 16-bit mono (1600 vzorcev)
 
     // VAD pragovi za gostinsko okolje (hiter odziv s histerezo)
     private static final double SPEECH_START_RMS = 950.0;
@@ -39,9 +42,12 @@ public class AudioCaptureVadManager {
     private final AtomicBoolean paused = new AtomicBoolean(false);
     private final AtomicBoolean pushToTalkActive = new AtomicBoolean(false);
     private final AtomicBoolean discardRequested = new AtomicBoolean(false);
+    private final java.util.concurrent.atomic.AtomicLong captureGeneration = new java.util.concurrent.atomic.AtomicLong(0L);
 
-    private boolean pushMode = false;
-    private int vadSilenceMs = 700;
+    private volatile boolean pushMode = false;
+    private volatile boolean streamingMode = false;
+    private volatile boolean echoCancellationEnabled = false;
+    private volatile int vadSilenceMs = 700;
     private Thread captureThread;
 
     public AudioCaptureVadManager(Listener listener) {
@@ -50,6 +56,14 @@ public class AudioCaptureVadManager {
 
     public void setPushMode(boolean pushMode) {
         this.pushMode = pushMode;
+    }
+
+    public void setStreamingMode(boolean streamingMode) {
+        this.streamingMode = streamingMode;
+    }
+
+    public void setEchoCancellationEnabled(boolean enabled) {
+        this.echoCancellationEnabled = enabled;
     }
 
     public void setVadSilenceMs(int vadSilenceMs) {
@@ -84,9 +98,10 @@ public class AudioCaptureVadManager {
         }
         final int bufferSize = Math.max(minBuf * 2, SAMPLE_RATE / 5); // ~100ms+
 
+        final long myGen = captureGeneration.incrementAndGet();
         running.set(true);
         paused.set(false);
-        captureThread = new Thread(() -> runCaptureLoop(bufferSize), "RosKasa-AudioVAD");
+        captureThread = new Thread(() -> runCaptureLoop(bufferSize, myGen), "RosKasa-AudioVAD");
         captureThread.start();
         if (listener != null) listener.onListeningStateChanged(true, false);
     }
@@ -116,6 +131,7 @@ public class AudioCaptureVadManager {
     }
 
     public synchronized void stop() {
+        captureGeneration.incrementAndGet();
         running.set(false);
         paused.set(false);
         pushToTalkActive.set(false);
@@ -127,11 +143,15 @@ public class AudioCaptureVadManager {
     }
 
     @SuppressLint("MissingPermission")
-    private void runCaptureLoop(int bufferSize) {
+    private void runCaptureLoop(int bufferSize, long myGen) {
         AudioRecord recorder = null;
+        AcousticEchoCanceler aec = null;
         try {
+            int audioSource = (streamingMode && echoCancellationEnabled)
+                    ? MediaRecorder.AudioSource.VOICE_COMMUNICATION
+                    : MediaRecorder.AudioSource.VOICE_RECOGNITION;
             recorder = new AudioRecord(
-                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                    audioSource,
                     SAMPLE_RATE,
                     CHANNEL_CONFIG,
                     AUDIO_FORMAT,
@@ -143,6 +163,17 @@ public class AudioCaptureVadManager {
                 return;
             }
 
+            if (streamingMode && echoCancellationEnabled && AcousticEchoCanceler.isAvailable()) {
+                try {
+                    aec = AcousticEchoCanceler.create(recorder.getAudioSessionId());
+                    if (aec != null) {
+                        aec.setEnabled(true);
+                    }
+                } catch (Exception e) {
+                    Log.w(TAG, "AEC ni na voljo: " + e.getMessage());
+                }
+            }
+
             recorder.startRecording();
             short[] frame = new short[640]; // 40ms pri 16 kHz
             ByteArrayOutputStream pcmBuffer = new ByteArrayOutputStream();
@@ -151,12 +182,12 @@ public class AudioCaptureVadManager {
             long lastSpeechMs = 0L;
             int lastSpeechByteOffset = 0;
 
-            while (running.get()) {
+            while (running.get() && captureGeneration.get() == myGen) {
                 int read = recorder.read(frame, 0, frame.length);
                 if (read <= 0) continue;
 
                 if (discardRequested.compareAndSet(true, false) || paused.get()) {
-                    if (speechStarted) {
+                    if (speechStarted || pcmBuffer.size() > 0) {
                         pcmBuffer.reset();
                         speechStarted = false;
                         lastSpeechByteOffset = 0;
@@ -167,6 +198,16 @@ public class AudioCaptureVadManager {
                 double rms = computeRms(frame, read);
                 float norm = (float) Math.min(1.0, rms / 4000.0);
                 if (listener != null) listener.onAudioLevel(norm);
+
+                if (streamingMode) {
+                    appendShortsAsLittleEndian(pcmBuffer, frame, read);
+                    if (pcmBuffer.size() >= STREAM_CHUNK_BYTES) {
+                        byte[] chunk = pcmBuffer.toByteArray();
+                        pcmBuffer.reset();
+                        if (listener != null) listener.onPcmChunkReady(chunk);
+                    }
+                    continue;
+                }
 
                 long now = System.currentTimeMillis();
 
@@ -232,7 +273,15 @@ public class AudioCaptureVadManager {
             Log.e(TAG, "Audio capture error", e);
             if (listener != null) listener.onError("Napaka mikrofona: " + e.getMessage());
         } finally {
-            running.set(false);
+            boolean isCurrentGen = (captureGeneration.get() == myGen);
+            if (isCurrentGen) {
+                running.set(false);
+            }
+            if (aec != null) {
+                try {
+                    aec.release();
+                } catch (Exception ignored) {}
+            }
             if (recorder != null) {
                 try {
                     if (recorder.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
@@ -243,7 +292,9 @@ public class AudioCaptureVadManager {
                     recorder.release();
                 } catch (Exception ignored) {}
             }
-            if (listener != null) listener.onListeningStateChanged(false, false);
+            if (isCurrentGen && listener != null) {
+                listener.onListeningStateChanged(false, false);
+            }
         }
     }
 

@@ -43,6 +43,9 @@
     <!-- Gemini AI glasovno naročanje -->
     <string name="btn_ai_voice">🎤 AI</string>
     <string name="ai_status_listening">Poslušam&#8230; (govorite naročilo)</string>
+    <string name="ai_status_live_connecting">LIVE: Povezujem&#8230;</string>
+    <string name="ai_status_live_listening">LIVE: Poslušam&#8230; (govorite naročilo)</string>
+    <string name="ai_status_live_fallback">LIVE ni dosegljiv – preklapljam na standardni način (VAD).</string>
     <string name="ai_status_paused">Pavza – tapnite Nadaljuj za naslednjega gosta</string>
     <string name="ai_status_processing">Obdelujem govor&#8230;</string>
     <string name="ai_status_speaking">Asistent odgovarja&#8230;</string>

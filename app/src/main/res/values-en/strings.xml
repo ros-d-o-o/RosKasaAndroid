@@ -3,6 +3,9 @@
     <!-- Gemini AI Voice Ordering (English) -->
     <string name="btn_ai_voice">🎤 AI</string>
     <string name="ai_status_listening">Listening&#8230; (speak the order)</string>
+    <string name="ai_status_live_connecting">LIVE: Connecting&#8230;</string>
+    <string name="ai_status_live_listening">LIVE: Listening&#8230; (speak the order)</string>
+    <string name="ai_status_live_fallback">LIVE unavailable – switching to standard VAD mode.</string>
     <string name="ai_status_paused">Paused – tap Resume for the next guest</string>
     <string name="ai_status_processing">Processing speech&#8230;</string>
     <string name="ai_status_speaking">Assistant speaking&#8230;</string>

@@ -48,7 +48,10 @@ BEGIN
   v_opisi('AI_GEMINI_API_KEY') := 'Google Gemini API kljuè za glasovno naroèanje';
   v_opisi('AI_GEMINI_MODEL') := 'Model Gemini za prepoznavo glasovnih naroèil';
   v_opisi('AI_LANG') := 'Jezik za AI glasovno prepoznavo naroèil';
-  v_opisi('AI_LIVE_AUDIO_MODE') := 'Naèin zajema zvoka za AI glasovno naroèanje';
+  v_opisi('AI_GEMINI_LIVE_MODEL') := 'Model Gemini za Live WebSocket naèin (privzeto gemini-4-live)';
+  v_opisi('AI_LIVE_AUDIO_MODE') := 'Naèin AI zajema zvoka: vad | push (stari REST) | live_ws (novi Live API)';
+  v_opisi('AI_LIVE_AUDIO_OUTPUT') := 'Vklop nativnega glasovnega odziva v Live naèinu (N=tihi naèin, D=govor)';
+  v_opisi('AI_LIVE_PROACTIVE_AUDIO') := 'Proactive Audio v Live naèinu (ignorira šum in govor v ozadju)';
   v_opisi('AI_TTS_ENABLED') := 'Glasovni odziv (TTS) AI asistenta';
   v_opisi('AI_VAD_SILENCE_MS') := 'Dolžina tišine za konec stavka pri AI (ms)';
   v_opisi('AKCIJE') := 'Vklop avtomatskih akcij in kuponov';
