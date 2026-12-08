@@ -1376,6 +1376,8 @@ public class RosKasaSoapClient {
                                     si.setStornoRacunId(r.getStornoRacunId());
                                     si.setStornoOriginal(r.getStornoOriginal());
                                     si.setZnesek(r.getZnesek());
+                                    si.setDatum(r.getDatum());
+                                    si.setUra(r.getUra());
 
                                     BigDecimal placano = r.getPlacano() != null ? r.getPlacano() : BigDecimal.ZERO;
                                     boolean imaAktivnoPlacilo = false;
@@ -3655,6 +3657,22 @@ public class RosKasaSoapClient {
             } catch (Exception ignored) {}
         }
 
+        String datumStr = getPropertyStringSafe(soap, "DATUM");
+        if (datumStr == null || datumStr.trim().isEmpty()) {
+            datumStr = getPropertyStringSafe(soap, "DATUM_URA");
+        }
+        if (datumStr != null && !datumStr.trim().isEmpty()) {
+            item.setDatum(datumStr);
+        }
+
+        String uraStr = getPropertyStringSafe(soap, "URA");
+        if (uraStr == null || uraStr.trim().isEmpty()) {
+            uraStr = getPropertyStringSafe(soap, "URA_PLACILA");
+        }
+        if (uraStr != null && !uraStr.trim().isEmpty()) {
+            item.setUra(uraStr);
+        }
+
         return item;
     }
 
@@ -3763,15 +3781,15 @@ public class RosKasaSoapClient {
                         }
                     }
                 }
-                if (racun == null && response.hasProperty("RacunTp")) {
-                    Object rtObj = response.getProperty("RacunTp");
-                    if (rtObj instanceof SoapObject) {
+                if (racun == null) {
+                    Object rtObj = getPropertyObjSafe(response, "RacunTp");
+                    if (rtObj instanceof SoapObject && ((SoapObject) rtObj).getPropertyCount() > 0) {
                         racun = parseRacunTp((SoapObject) rtObj);
                     }
                 }
-                if (racun == null && response.hasProperty("RACGLAVA")) {
-                    Object rgObj = response.getProperty("RACGLAVA");
-                    if (rgObj instanceof SoapObject) {
+                if (racun == null) {
+                    Object rgObj = getPropertyObjSafe(response, "RACGLAVA");
+                    if (rgObj instanceof SoapObject && ((SoapObject) rgObj).getPropertyCount() > 0) {
                         racun = parseRacunTp((SoapObject) rgObj);
                     }
                 }
@@ -3779,15 +3797,25 @@ public class RosKasaSoapClient {
 
             if (racun != null) {
                 racun.preracunajVsote();
-                racun.setOriginalObject(racun.deepCopy());
+                RacunTp origSnap = racun.deepCopy();
+                origSnap.setOriginalObject(null);
+                racun.setOriginalObject(origSnap);
                 if (racun.getRacPozic() != null) {
                     for (PozicijaTp p : racun.getRacPozic()) {
-                        if (p != null) p.setOriginalObject(p.deepCopy());
+                        if (p != null) {
+                            PozicijaTp pSnap = p.deepCopy();
+                            pSnap.setOriginalObject(null);
+                            p.setOriginalObject(pSnap);
+                        }
                     }
                 }
                 if (racun.getRacPlaci() != null) {
                     for (PlaciloTp pl : racun.getRacPlaci()) {
-                        if (pl != null) pl.setOriginalObject(pl.deepCopy());
+                        if (pl != null) {
+                            PlaciloTp plSnap = pl.deepCopy();
+                            plSnap.setOriginalObject(null);
+                            pl.setOriginalObject(plSnap);
+                        }
                     }
                 }
             }
@@ -3860,18 +3888,28 @@ public class RosKasaSoapClient {
                 }
 
                 Object rgObj = getPropertyObjSafe(response, "RACGLAVA");
-                if (rgObj instanceof SoapObject) {
+                if (rgObj instanceof SoapObject && ((SoapObject) rgObj).getPropertyCount() > 0) {
                     RacunTp returnedRacun = parseRacunTp((SoapObject) rgObj);
-                    if (returnedRacun != null) {
-                        returnedRacun.setOriginalObject(returnedRacun.deepCopy());
+                    if (returnedRacun != null && returnedRacun.getRacunId() != 0) {
+                        RacunTp origSnap = returnedRacun.deepCopy();
+                        origSnap.setOriginalObject(null);
+                        returnedRacun.setOriginalObject(origSnap);
                         if (returnedRacun.getRacPozic() != null) {
                             for (PozicijaTp p : returnedRacun.getRacPozic()) {
-                                if (p != null) p.setOriginalObject(p.deepCopy());
+                                if (p != null) {
+                                    PozicijaTp pSnap = p.deepCopy();
+                                    pSnap.setOriginalObject(null);
+                                    p.setOriginalObject(pSnap);
+                                }
                             }
                         }
                         if (returnedRacun.getRacPlaci() != null) {
                             for (PlaciloTp pl : returnedRacun.getRacPlaci()) {
-                                if (pl != null) pl.setOriginalObject(pl.deepCopy());
+                                if (pl != null) {
+                                    PlaciloTp plSnap = pl.deepCopy();
+                                    plSnap.setOriginalObject(null);
+                                    pl.setOriginalObject(plSnap);
+                                }
                             }
                         }
                         result.setRacGlava(returnedRacun);
@@ -3958,10 +3996,18 @@ public class RosKasaSoapClient {
         return setRacun(serverUrl, token, mobileId, updated);
     }
 
-    private static SoapObject buildSoapRacunTp(RacunTp racun, int depth) {
+    static SoapObject buildSoapRacunTp(RacunTp racun, int depth) {
+        return buildSoapRacunTp(racun, depth, racun != null && racun.isRowDeleted());
+    }
+
+    private static SoapObject buildSoapRacunTp(RacunTp racun, int depth, boolean rootDeleting) {
         SoapObject soap = new SoapObject(NAMESPACE, "RacunTp");
         int racunId = racun.getRacunId();
         if (racunId == 0) racunId = -1;
+
+        if (racun.getBlagId() != null && racun.getBlagId() != 0) {
+            soap.addProperty("BLAG_ID", racun.getBlagId());
+        }
 
         if (racun.getCrmId() != null && !racun.getCrmId().isEmpty()) {
             soap.addProperty("CRM_ID", racun.getCrmId());
@@ -4026,29 +4072,39 @@ public class RosKasaSoapClient {
         soap.addProperty("PLACANO", racun.getPlacano() != null ? racun.getPlacano().toPlainString() : "0.00");
 
         // RACPLACI - pred RACPOZIC po WSDL shemi
-        if (racun.getRacPlaci() != null && !racun.getRacPlaci().isEmpty()) {
+        // Skladno z Delphi DataGisOrder.pas:3695 (SetLength(mojaplacila, ...)) mora biti na rootu in ob brisanju
+        // RACPLACI vedno inicializiran (tudi kot prazen <RACPLACI />), sicer C# strežnik vrže NullReferenceException (GS0008).
+        boolean hasRacPlaci = racun.getRacPlaci() != null && !racun.getRacPlaci().isEmpty();
+        if (hasRacPlaci || depth == 0 || racun.isRowDeleted() || rootDeleting) {
             SoapObject racPlaciSoap = new SoapObject(NAMESPACE, "ArrayOfPlaciloTp");
-            int negPlId = -1;
-            for (int i = 0; i < racun.getRacPlaci().size(); i++) {
-                PlaciloTp pl = racun.getRacPlaci().get(i);
-                if (pl != null) {
-                    int defaultPlId = (pl.getPozicijaId() != 0) ? pl.getPozicijaId() : (negPlId--);
-                    racPlaciSoap.addProperty("PlaciloTp", buildSoapPlaciloTp(pl, racunId, defaultPlId, depth));
+            if (hasRacPlaci) {
+                int negPlId = -1;
+                for (int i = 0; i < racun.getRacPlaci().size(); i++) {
+                    PlaciloTp pl = racun.getRacPlaci().get(i);
+                    if (pl != null) {
+                        int defaultPlId = (pl.getPozicijaId() != 0) ? pl.getPozicijaId() : (negPlId--);
+                        racPlaciSoap.addProperty("PlaciloTp", buildSoapPlaciloTp(pl, racunId, defaultPlId, depth));
+                    }
                 }
             }
             requestPropertySafe(soap, "RACPLACI", racPlaciSoap);
         }
 
-        // RACPOZIC - po RACPLACI in pred RACUN_ID po WSDL shemi (ne pošiljaj praznega niza pri status-only posodobitvi!)
+        // RACPOZIC - po RACPLACI in pred RACUN_ID po WSDL shemi
+        // Skladno z Delphi DataGisOrder.pas:3505 (SetLength(mojepozicije, ...)) mora biti RACPOZIC inicializiran
+        // tudi, ko je prazen (<RACPOZIC />), razen pri status-only posodobitvi že fiskaliziranega računa brez naloženih postavk.
         boolean includePozOrig = racun.isZeFiskaliziran();
-        if (racun.getRacPozic() != null && !racun.getRacPozic().isEmpty()) {
+        boolean hasRacPozic = racun.getRacPozic() != null && !racun.getRacPozic().isEmpty();
+        if (hasRacPozic || racun.isRowDeleted() || rootDeleting || (depth == 0 && !racun.isZeFiskaliziran())) {
             SoapObject racPozicSoap = new SoapObject(NAMESPACE, "ArrayOfPozicijaTp");
-            int negIdx = -1;
-            for (int i = 0; i < racun.getRacPozic().size(); i++) {
-                PozicijaTp poz = racun.getRacPozic().get(i);
-                if (poz != null) {
-                    int defaultPozId = (poz.getPozicijaId() != 0) ? poz.getPozicijaId() : (negIdx--);
-                    racPozicSoap.addProperty("PozicijaTp", buildSoapPozicijaTp(poz, racunId, defaultPozId, depth, includePozOrig));
+            if (hasRacPozic) {
+                int negIdx = -1;
+                for (int i = 0; i < racun.getRacPozic().size(); i++) {
+                    PozicijaTp poz = racun.getRacPozic().get(i);
+                    if (poz != null) {
+                        int defaultPozId = (poz.getPozicijaId() != 0) ? poz.getPozicijaId() : (negIdx--);
+                        racPozicSoap.addProperty("PozicijaTp", buildSoapPozicijaTp(poz, racunId, defaultPozId, depth, includePozOrig));
+                    }
                 }
             }
             requestPropertySafe(soap, "RACPOZIC", racPozicSoap);
@@ -4076,6 +4132,10 @@ public class RosKasaSoapClient {
 
         int stPogrinjkov = (racun.getStPogrinjkov() != null && racun.getStPogrinjkov() > 0) ? racun.getStPogrinjkov() : 1;
         soap.addProperty("STPOGRINJKOV", stPogrinjkov);
+
+        if (racun.getTip() != null && racun.getTip() > 0) {
+            soap.addProperty("TIP", racun.getTip());
+        }
 
         int tipRacuna = (racun.getTipRacuna() != null && racun.getTipRacuna() > 0) ? racun.getTipRacuna() : 1;
         soap.addProperty("TIP_RACUNA", tipRacuna);
@@ -4115,7 +4175,7 @@ public class RosKasaSoapClient {
 
         // Vgnezdena zgodovina __OriginalObject (do 3 stopnje) - po ZNESEK po WSDL shemi
         if (depth < 3 && racun.getOriginalObject() != null) {
-            soap.addProperty("__OriginalObject", buildSoapRacunTp(racun.getOriginalObject(), depth + 1));
+            soap.addProperty("__OriginalObject", buildSoapRacunTp(racun.getOriginalObject(), depth + 1, rootDeleting));
         }
 
         if (racun.getStornoRazlogId() != null && racun.getStornoRazlogId() != 0) {
@@ -4123,6 +4183,9 @@ public class RosKasaSoapClient {
         }
         if (racun.getLokator() != null && !racun.getLokator().isEmpty()) {
             soap.addProperty("LOKATOR", racun.getLokator());
+        }
+        if (racun.getAkcijaId() != null && racun.getAkcijaId() != 0) {
+            soap.addProperty("AKCIJA_ID", racun.getAkcijaId());
         }
         if (racun.getOpomba() != null && !racun.getOpomba().isEmpty()) {
             soap.addProperty("OPOMBA", racun.getOpomba());
@@ -4538,11 +4601,39 @@ public class RosKasaSoapClient {
             try { racun.setLojalnostId(Integer.parseInt(lojIdStr)); } catch (Exception ignored) {}
         }
 
-        if (soap.hasProperty("__OriginalObject")) {
-            Object origObj = soap.getProperty("__OriginalObject");
-            if (origObj instanceof SoapObject) {
-                racun.setOriginalObject(parseRacunTp((SoapObject) origObj));
-            }
+        String blagIdStr = getPropertyStringSafe(soap, "BLAG_ID");
+        if (blagIdStr != null) {
+            try { racun.setBlagId(Integer.parseInt(blagIdStr)); } catch (Exception ignored) {}
+        }
+
+        String tipStr = getPropertyStringSafe(soap, "TIP");
+        if (tipStr != null) {
+            try { racun.setTip(Integer.parseInt(tipStr)); } catch (Exception ignored) {}
+        }
+
+        String tipRacunaStr = getPropertyStringSafe(soap, "TIP_RACUNA");
+        if (tipRacunaStr != null) {
+            try { racun.setTipRacuna(Integer.parseInt(tipRacunaStr)); } catch (Exception ignored) {}
+        }
+
+        String stPogrinjkovStr = getPropertyStringSafe(soap, "STPOGRINJKOV");
+        if (stPogrinjkovStr != null) {
+            try { racun.setStPogrinjkov(Integer.parseInt(stPogrinjkovStr)); } catch (Exception ignored) {}
+        }
+
+        String vStatusStr = getPropertyStringSafe(soap, "V_STATUS");
+        if (vStatusStr != null) {
+            try { racun.setvStatus(Integer.parseInt(vStatusStr)); } catch (Exception ignored) {}
+        }
+
+        String akcijaIdStr = getPropertyStringSafe(soap, "AKCIJA_ID");
+        if (akcijaIdStr != null) {
+            try { racun.setAkcijaId(Integer.parseInt(akcijaIdStr)); } catch (Exception ignored) {}
+        }
+
+        Object origObj = getPropertyObjSafe(soap, "__OriginalObject");
+        if (origObj instanceof SoapObject && ((SoapObject) origObj).getPropertyCount() > 0) {
+            racun.setOriginalObject(parseRacunTp((SoapObject) origObj));
         }
 
         // Parsiranje RACPOZIC
@@ -4790,11 +4881,9 @@ public class RosKasaSoapClient {
             poz.setNeNarocaj("true".equalsIgnoreCase(neNarocajStr));
         }
 
-        if (soap.hasProperty("__OriginalObject")) {
-            Object origObj = soap.getProperty("__OriginalObject");
-            if (origObj instanceof SoapObject) {
-                poz.setOriginalObject(parsePozicijaTp((SoapObject) origObj));
-            }
+        Object origObj = getPropertyObjSafe(soap, "__OriginalObject");
+        if (origObj instanceof SoapObject && ((SoapObject) origObj).getPropertyCount() > 0) {
+            poz.setOriginalObject(parsePozicijaTp((SoapObject) origObj));
         }
 
         return poz;
@@ -4930,17 +5019,15 @@ public class RosKasaSoapClient {
             } catch (Exception ignored) {}
         }
 
-        if (soap.hasProperty("__OriginalObject")) {
-            Object origObj = soap.getProperty("__OriginalObject");
-            if (origObj instanceof SoapObject) {
-                pl.setOriginalObject(parsePlaciloTp((SoapObject) origObj));
-            }
+        Object origObj = getPropertyObjSafe(soap, "__OriginalObject");
+        if (origObj instanceof SoapObject && ((SoapObject) origObj).getPropertyCount() > 0) {
+            pl.setOriginalObject(parsePlaciloTp((SoapObject) origObj));
         }
 
         return pl;
     }
 
-    private static SoapSerializationEnvelope createEnvelope(SoapObject request) {
+    static SoapSerializationEnvelope createEnvelope(SoapObject request) {
         SoapSerializationEnvelope envelope = new SoapSerializationEnvelope(SoapEnvelope.VER11);
         envelope.dotNet = true;
         envelope.setOutputSoapObject(request);

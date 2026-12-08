@@ -14,6 +14,8 @@ public class RacunSeznamItem {
     private BigDecimal placano;
     private Boolean isLocked;
     private boolean placanoPresentInSoap = false;
+    private String datum = "";
+    private String ura = "";
 
     public RacunSeznamItem() {
     }
@@ -111,6 +113,80 @@ public class RacunSeznamItem {
 
     public void setPlacanoPresentInSoap(boolean placanoPresentInSoap) {
         this.placanoPresentInSoap = placanoPresentInSoap;
+    }
+
+    public String getDatum() {
+        return datum;
+    }
+
+    public void setDatum(String datum) {
+        this.datum = datum != null ? datum.trim() : "";
+    }
+
+    public String getUra() {
+        return ura;
+    }
+
+    public void setUra(String ura) {
+        this.ura = ura != null ? ura.trim() : "";
+    }
+
+    /**
+     * Vrne normaliziran ključ "yyyy-MM-dd HH:mm:ss" za primerjavo datuma in ure (ali "" če ni podatka).
+     * V Oracle/SOAP je DATUM običajno "yyyy-MM-ddT00:00:00Z", URA pa "1899-12-30THH:mm:ssZ".
+     */
+    public String getSortableTimestamp() {
+        String datePart = extractIsoDatePart(datum);
+        String timePart = extractTimePart(ura);
+        if (timePart.isEmpty() && !datum.isEmpty()) {
+            String tFromDatum = extractTimePart(datum);
+            if (!"00:00:00".equals(tFromDatum)) {
+                timePart = tFromDatum;
+            }
+        }
+        if (datePart.isEmpty() && !ura.isEmpty()) {
+            String dFromUra = extractIsoDatePart(ura);
+            if (!dFromUra.startsWith("1899-") && !dFromUra.startsWith("1900-")) {
+                datePart = dFromUra;
+            }
+        }
+        if (datePart.isEmpty() && timePart.isEmpty()) {
+            return "";
+        }
+        if (datePart.isEmpty()) {
+            return timePart;
+        }
+        if (timePart.isEmpty()) {
+            return datePart + " 00:00:00";
+        }
+        return datePart + " " + timePart;
+    }
+
+    private static String extractIsoDatePart(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        String s = raw.trim();
+        if (s.length() >= 10 && s.charAt(4) == '-' && s.charAt(7) == '-') {
+            return s.substring(0, 10);
+        }
+        if (s.length() >= 10 && s.charAt(2) == '.' && s.charAt(5) == '.') {
+            return s.substring(6, 10) + "-" + s.substring(3, 5) + "-" + s.substring(0, 2);
+        }
+        return "";
+    }
+
+    private static String extractTimePart(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        String s = raw.trim();
+        int tIdx = s.indexOf('T');
+        if (tIdx < 0) tIdx = s.indexOf(' ');
+        String candidate = (tIdx >= 0 && tIdx + 1 < s.length()) ? s.substring(tIdx + 1) : s;
+        if (candidate.length() >= 8 && candidate.charAt(2) == ':' && candidate.charAt(5) == ':') {
+            return candidate.substring(0, 8);
+        }
+        if (candidate.length() >= 5 && candidate.charAt(2) == ':') {
+            return candidate.substring(0, 5) + ":00";
+        }
+        return "";
     }
 
     public boolean isPlacan() {

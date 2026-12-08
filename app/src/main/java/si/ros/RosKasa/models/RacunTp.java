@@ -131,13 +131,11 @@ public class RacunTp {
      */
     public BigDecimal izracunajSumoNarocila() {
         if (racPozic == null || racPozic.isEmpty()) {
-            return this.znesek != null ? this.znesek : BigDecimal.ZERO;
+            return BigDecimal.ZERO;
         }
         BigDecimal suma = BigDecimal.ZERO;
-        boolean hasActive = false;
         for (PozicijaTp p : racPozic) {
             if (p != null && !p.isRowDeleted()) {
-                hasActive = true;
                 BigDecimal kol = BigDecimal.valueOf(p.getKolicina());
                 BigDecimal ep = (p.getEnotaProdajeId() != null && p.getEnotaProdajeId().compareTo(BigDecimal.ZERO) > 0)
                         ? p.getEnotaProdajeId() : BigDecimal.ONE;
@@ -154,7 +152,7 @@ public class RacunTp {
                 suma = suma.add(vrednost);
             }
         }
-        return hasActive ? suma : (this.znesek != null ? this.znesek : BigDecimal.ZERO);
+        return suma;
     }
 
     /**

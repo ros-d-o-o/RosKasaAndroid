@@ -22,6 +22,9 @@
     <string name="btn_odprti_racuni">Odprti Računi</string>
     <string name="btn_toggle_status_izpisani">Izpisani (STATUS=2)</string>
     <string name="btn_toggle_status_odprti">Odprti (STATUS=1)</string>
+    <string name="btn_sort_datum_desc">Sort:\nDatum ↓</string>
+    <string name="btn_sort_miza">Sort:\nMiza</string>
+    <string name="btn_sort_st_racuna">Sort:\nŠt. rač.</string>
     <string name="preview_racun_title">PREDOGLED RAČUNA #%d</string>
     <string name="preview_loading_data">Nalaganje podatkov računa s strežnika&#8230;</string>
     <string name="preview_error_load">Računa ni bilo mogoče naložiti s strežnika.</string>

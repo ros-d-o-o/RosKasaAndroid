@@ -1850,8 +1850,27 @@ public class Globals {
     }
 
     public synchronized void setCachedOpenAccounts(List<RacunSeznamItem> accounts) {
+        java.util.Map<Integer, String[]> prevDateTimeMap = new java.util.HashMap<>();
+        for (RacunSeznamItem prev : cachedOpenAccounts) {
+            if (prev != null && prev.getRacunId() > 0 && (!prev.getDatum().isEmpty() || !prev.getUra().isEmpty())) {
+                prevDateTimeMap.put(prev.getRacunId(), new String[]{prev.getDatum(), prev.getUra()});
+            }
+        }
         cachedOpenAccounts.clear();
-        if (accounts != null) cachedOpenAccounts.addAll(accounts);
+        if (accounts != null) {
+            for (RacunSeznamItem item : accounts) {
+                if (item != null) {
+                    if (item.getDatum().isEmpty() && item.getUra().isEmpty()) {
+                        String[] dt = prevDateTimeMap.get(item.getRacunId());
+                        if (dt != null) {
+                            item.setDatum(dt[0]);
+                            item.setUra(dt[1]);
+                        }
+                    }
+                    cachedOpenAccounts.add(item);
+                }
+            }
+        }
     }
 
     public synchronized boolean isPraznikiCheckedToday() {
@@ -2511,12 +2530,52 @@ public class Globals {
     public void setCurrentRacun(RacunTp currentRacun) {
         this.currentRacun = currentRacun;
         if (currentRacun != null && currentRacun.getRacunId() > 0) {
-            if (currentRacun.getStatus() >= 2) {
+            if (currentRacun.getStatus() >= 2 || currentRacun.isRowDeleted()) {
                 removeRacunPlacano(currentRacun.getRacunId());
-            } else if (currentRacun.getPlacano() != null && currentRacun.getPlacano().compareTo(BigDecimal.ZERO) != 0) {
-                setRacunPlacano(currentRacun.getRacunId(), currentRacun.getPlacano());
+                synchronized (this) {
+                    for (int i = cachedOpenAccounts.size() - 1; i >= 0; i--) {
+                        RacunSeznamItem item = cachedOpenAccounts.get(i);
+                        if (item != null && item.getRacunId() == currentRacun.getRacunId()) {
+                            cachedOpenAccounts.remove(i);
+                        }
+                    }
+                }
             } else {
-                removeRacunPlacano(currentRacun.getRacunId());
+                if (currentRacun.getPlacano() != null && currentRacun.getPlacano().compareTo(BigDecimal.ZERO) != 0) {
+                    setRacunPlacano(currentRacun.getRacunId(), currentRacun.getPlacano());
+                } else {
+                    removeRacunPlacano(currentRacun.getRacunId());
+                }
+                synchronized (this) {
+                    RacunSeznamItem found = null;
+                    for (RacunSeznamItem item : cachedOpenAccounts) {
+                        if (item != null && item.getRacunId() == currentRacun.getRacunId()) {
+                            found = item;
+                            break;
+                        }
+                    }
+                    if (found == null && currentRacun.getStatus() == 1) {
+                        found = new RacunSeznamItem();
+                        found.setRacunId(currentRacun.getRacunId());
+                        cachedOpenAccounts.add(found);
+                    }
+                    if (found != null) {
+                        found.setStatus(currentRacun.getStatus());
+                        found.setMarker(currentRacun.getMarker());
+                        found.setKasiral(currentRacun.getKasiral());
+                        found.setZnesek(currentRacun.getZnesek());
+                        found.setPlacano(currentRacun.getPlacano());
+                        found.setPlacanoPresentInSoap(true);
+                        found.setStornoRacunId(currentRacun.getStornoRacunId());
+                        found.setStornoOriginal(currentRacun.getStornoOriginal());
+                        if (currentRacun.getDatum() != null && !currentRacun.getDatum().isEmpty()) {
+                            found.setDatum(currentRacun.getDatum());
+                        }
+                        if (currentRacun.getUra() != null && !currentRacun.getUra().isEmpty()) {
+                            found.setUra(currentRacun.getUra());
+                        }
+                    }
+                }
             }
         }
     }

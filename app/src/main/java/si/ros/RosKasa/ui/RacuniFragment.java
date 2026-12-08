@@ -77,6 +77,12 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
     // Default STATUS: 1 = ODPRTI, 2 = IZPISANI
     private int currentStatusFilter = 1;
 
+    // Sort: 0 = po datumu in uri DESC, 1 = po mizi, 2 = po številki računa
+    private static final int SORT_DATUM_URA_DESC = 0;
+    private static final int SORT_MIZA = 1;
+    private static final int SORT_STEVILKA_RACUNA = 2;
+    private int currentSortMode = SORT_DATUM_URA_DESC;
+
     private final ActivityResultLauncher<String[]> bluetoothPermissionLauncher =
             registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), result -> {
                 if (!result.containsValue(false)) {
@@ -101,11 +107,19 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
 
+        int savedSort = prefs.getRacuniSortMode();
+        if (savedSort >= SORT_DATUM_URA_DESC && savedSort <= SORT_STEVILKA_RACUNA) {
+            currentSortMode = savedSort;
+        } else {
+            currentSortMode = SORT_DATUM_URA_DESC;
+        }
+
         setupRecyclerView();
         setupNavigationButtons();
         setupSearch();
 
         updateToggleStatusButtonText();
+        updateSortButtonText();
     }
 
     @Override
@@ -195,18 +209,23 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
         binding.btnObracun.setOnClickListener(v -> izvediObracun());
         binding.btnObroki.setVisibility(Globals.getInstance().isObroki() ? View.VISIBLE : View.INVISIBLE);
         binding.btnObroki.setOnClickListener(v -> prikaziObrokeDialog());
+        binding.btnBrisanje.setOnClickListener(v -> potrdiInIzvediBrisanjeRacuna());
         binding.btnZdruzi.setOnClickListener(v -> izvediZdruziRacune());
         binding.btnDeli.setOnClickListener(v -> izvediSplitRacuna());
         binding.btnZamenjajMarker.setOnClickListener(v -> izvediZamenjajMarker());
         binding.btnObracunani.setOnClickListener(v -> izvediIskanjeObracunanegaRacuna());
-        binding.btnPrikaz.setOnClickListener(v -> {
-            RacunSeznamItem selected = adapter.getSelectedItem();
-            if (selected == null) {
-                Toast.makeText(requireContext(), "Prosim izberite račun za prikaz!", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            prikaziPredogledRacuna(selected);
+
+        binding.btnSort.setOnClickListener(v -> {
+            currentSortMode = (currentSortMode + 1) % 3;
+            prefs.setRacuniSortMode(currentSortMode);
+            updateSortButtonText();
+            applyFilters();
         });
+
+        // Tipka Prikaz je zaenkrat onemogočena
+        binding.btnPrikaz.setEnabled(false);
+        binding.btnPrikaz.setAlpha(0.45f);
+        binding.btnPrikaz.setOnClickListener(null);
 
         binding.btnIzpisRacuna.setOnClickListener(v -> izvediIzpisIzbranegaRacuna());
     }
@@ -457,6 +476,8 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                                             r.getPlacano()
                                     );
                                     foundItem.setPlacanoPresentInSoap(true);
+                                    foundItem.setDatum(r.getDatum());
+                                    foundItem.setUra(r.getUra());
                                     prikaziPredogledRacuna(foundItem, r);
                                 } else {
                                     Toast.makeText(requireContext(),
@@ -526,6 +547,22 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
             binding.btnToggleStatus.setText(R.string.btn_toggle_status_izpisani);
         } else {
             binding.btnToggleStatus.setText(R.string.btn_toggle_status_odprti);
+        }
+    }
+
+    private void updateSortButtonText() {
+        if (binding == null) return;
+        switch (currentSortMode) {
+            case SORT_MIZA:
+                binding.btnSort.setText(R.string.btn_sort_miza);
+                break;
+            case SORT_STEVILKA_RACUNA:
+                binding.btnSort.setText(R.string.btn_sort_st_racuna);
+                break;
+            case SORT_DATUM_URA_DESC:
+            default:
+                binding.btnSort.setText(R.string.btn_sort_datum_desc);
+                break;
         }
     }
 
@@ -627,10 +664,23 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
     }
 
     private void applyFilters() {
+        RacunSeznamItem prevSelected = adapter != null ? adapter.getSelectedItem() : null;
+        int prevSelectedId = prevSelected != null ? prevSelected.getRacunId() : 0;
+
         filteredItems.clear();
         String query = binding.etSearchRacun.getText().toString().trim().toLowerCase();
+        RacunTp curRacun = Globals.getInstance().getCurrentRacun();
 
         for (RacunSeznamItem item : allItems) {
+            if (curRacun != null && curRacun.getRacunId() == item.getRacunId()) {
+                if (item.getDatum().isEmpty() && !curRacun.getDatum().isEmpty()) {
+                    item.setDatum(curRacun.getDatum());
+                }
+                if (item.getUra().isEmpty() && !curRacun.getUra().isEmpty()) {
+                    item.setUra(curRacun.getUra());
+                }
+            }
+
             boolean isOpenStatus1 = (item.getStatus() != null && item.getStatus() == 1);
             boolean isStornoOrNegative = (item.getStornoRacunId() != null && item.getStornoRacunId() > 0)
                     || (item.getStornoOriginal() != null && item.getStornoOriginal() > 0)
@@ -668,13 +718,340 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
             }
         }
 
-        // Izpisani računi: uredi sort descending po številki računa
-        if (currentStatusFilter == 2) {
-            filteredItems.sort((a, b) -> Integer.compare(b.getRacunId(), a.getRacunId()));
-        }
+        sortFilteredItems();
 
         adapter.setItems(filteredItems);
+        if (prevSelectedId > 0) {
+            adapter.selectByRacunId(prevSelectedId);
+        }
         binding.tvEmptyList.setVisibility(filteredItems.isEmpty() ? View.VISIBLE : View.GONE);
+    }
+
+    private void sortFilteredItems() {
+        switch (currentSortMode) {
+            case SORT_MIZA:
+                filteredItems.sort(this::compareByMiza);
+                break;
+            case SORT_STEVILKA_RACUNA:
+                filteredItems.sort((a, b) -> Integer.compare(a.getRacunId(), b.getRacunId()));
+                break;
+            case SORT_DATUM_URA_DESC:
+            default:
+                filteredItems.sort(this::compareByDatumUraDesc);
+                break;
+        }
+    }
+
+    private int compareByDatumUraDesc(RacunSeznamItem a, RacunSeznamItem b) {
+        if (a == b) return 0;
+        if (a == null) return 1;
+        if (b == null) return -1;
+        String tsA = a.getSortableTimestamp();
+        String tsB = b.getSortableTimestamp();
+        if (!tsA.isEmpty() && !tsB.isEmpty()) {
+            int cmp = tsB.compareTo(tsA);
+            if (cmp != 0) return cmp;
+        }
+        return Integer.compare(b.getRacunId(), a.getRacunId());
+    }
+
+    private int compareByMiza(RacunSeznamItem a, RacunSeznamItem b) {
+        if (a == b) return 0;
+        if (a == null) return 1;
+        if (b == null) return -1;
+        String mA = a.getMarker() != null ? a.getMarker().trim() : "";
+        String mB = b.getMarker() != null ? b.getMarker().trim() : "";
+        if (mA.isEmpty() && !mB.isEmpty()) return 1;
+        if (!mA.isEmpty() && mB.isEmpty()) return -1;
+        int cmp = compareNaturalIgnoreCase(mA, mB);
+        if (cmp != 0) return cmp;
+        return compareByDatumUraDesc(a, b);
+    }
+
+    private static int compareNaturalIgnoreCase(String s1, String s2) {
+        int i1 = 0, i2 = 0;
+        int n1 = s1.length(), n2 = s2.length();
+        while (i1 < n1 && i2 < n2) {
+            char c1 = s1.charAt(i1);
+            char c2 = s2.charAt(i2);
+            if (Character.isDigit(c1) && Character.isDigit(c2)) {
+                int start1 = i1;
+                while (i1 < n1 && Character.isDigit(s1.charAt(i1))) i1++;
+                int start2 = i2;
+                while (i2 < n2 && Character.isDigit(s2.charAt(i2))) i2++;
+
+                int nz1 = start1;
+                while (nz1 < i1 && s1.charAt(nz1) == '0') nz1++;
+                int nz2 = start2;
+                while (nz2 < i2 && s2.charAt(nz2) == '0') nz2++;
+
+                int len1 = i1 - nz1;
+                int len2 = i2 - nz2;
+                if (len1 != len2) {
+                    return Integer.compare(len1, len2);
+                }
+                for (int k = 0; k < len1; k++) {
+                    char d1 = s1.charAt(nz1 + k);
+                    char d2 = s2.charAt(nz2 + k);
+                    if (d1 != d2) {
+                        return Character.compare(d1, d2);
+                    }
+                }
+                int rawLenCmp = Integer.compare(i1 - start1, i2 - start2);
+                if (rawLenCmp != 0) return rawLenCmp;
+            } else {
+                char u1 = Character.toLowerCase(Character.toUpperCase(c1));
+                char u2 = Character.toLowerCase(Character.toUpperCase(c2));
+                if (u1 != u2) {
+                    return Character.compare(u1, u2);
+                }
+                i1++;
+                i2++;
+            }
+        }
+        return Integer.compare(n1 - i1, n2 - i2);
+    }
+
+    /**
+     * Brisanje celotnega odprtega računa (STATUS=1) — tako praznega (znesek 0 brez postavk)
+     * kot polnega (z aktivnimi postavkami, če račun še nima plačil in ima uporabnik pravico):
+     * 1. Preveri pogoje in prikaže potrditveni dialog za brisanje celega računa.
+     * 2. Če račun še vsebuje postavke (RACPOZIC) ali Popust 99, jih v 1. koraku označi kot RowDeleted=true
+     *    in pokliče setRacun (da baza najprej pobriše podrejene vrstice in po potrebi izpiše storno listke).
+     * 3. V 2. koraku označi glavo računa RACGLAVA.RowDeleted = true (s praznima <RACPLACI /> in <RACPOZIC />)
+     *    in pokliče setRacun za izbris glave računa.
+     */
+    private void potrdiInIzvediBrisanjeRacuna() {
+        if (getContext() == null) return;
+        RacunSeznamItem selected = adapter.getSelectedItem();
+        if (selected == null) {
+            Toast.makeText(requireContext(), "Prosim izberite račun za brisanje!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (selected.getStatus() == null || selected.getStatus() != 1) {
+            Toast.makeText(requireContext(), "Brisanje je možno le na odprtih računih (status 1)!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Globals g = Globals.getInstance();
+        if (g.hasEffectivePayment(selected)) {
+            BigDecimal pl = g.resolveEffectivePlacano(selected);
+            Toast.makeText(requireContext(),
+                    String.format(Locale.getDefault(),
+                            "Račun #%d ima že vneseno plačilo (%.2f €) — brisanje računa ni dovoljeno!",
+                            selected.getRacunId(), pl),
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        final int racunId = selected.getRacunId();
+        String markerTxt = (selected.getMarker() != null && !selected.getMarker().trim().isEmpty())
+                ? (" (" + selected.getMarker().trim() + ")")
+                : "";
+        String sporocilo = "Ali res želite izbrisati celoten račun #" + racunId + markerTxt
+                + "\nZnesek: " + selected.getFormattedZnesek() + "?";
+
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Brisanje računa")
+                .setMessage(sporocilo)
+                .setPositiveButton("Briši račun", (d, w) -> izvediBrisanjeCelegaRacuna(racunId))
+                .setNegativeButton("Prekliči", null)
+                .show();
+    }
+
+    private void izvediBrisanjeCelegaRacuna(final int racunId) {
+        if (binding == null) return;
+        binding.pbLoading.setVisibility(View.VISIBLE);
+        executor.execute(() -> {
+            try {
+                Globals g = Globals.getInstance();
+                String serverUrl = prefs.getServerUrl();
+                String token = prefs.getToken();
+                int mobileId = 1;
+                try { mobileId = Integer.parseInt(prefs.getMobileId()); } catch (Exception ignored) {}
+
+                RacunTp fullRacun = RosKasaSoapClient.getRacun(serverUrl, token, racunId);
+                if (fullRacun == null) {
+                    mainHandler.post(() -> {
+                        if (binding != null) binding.pbLoading.setVisibility(View.GONE);
+                        if (getContext() != null) {
+                            Toast.makeText(requireContext(), "Računa #" + racunId + " ni bilo mogoče naložiti.", Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                    return;
+                }
+
+                if (fullRacun.getStatus() != 1 || fullRacun.isZeFiskaliziran()) {
+                    mainHandler.post(() -> {
+                        if (binding != null) binding.pbLoading.setVisibility(View.GONE);
+                        if (getContext() != null) {
+                            Toast.makeText(requireContext(),
+                                    "Račun #" + racunId + " je že zaključen ali fiskaliziran — brisanje ni dovoljeno!",
+                                    Toast.LENGTH_LONG).show();
+                            loadRacuniFromApi();
+                        }
+                    });
+                    return;
+                }
+
+                boolean hasActiveRealPayment = false;
+                boolean hasPopust99 = false;
+                if (fullRacun.getRacPlaci() != null) {
+                    for (PlaciloTp pl : fullRacun.getRacPlaci()) {
+                        if (pl != null && !pl.isRowDeleted()) {
+                            if (pl.getPlaciloId() == 99) {
+                                hasPopust99 = true;
+                            } else if (pl.getPlaciloId() > 0) {
+                                hasActiveRealPayment = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (hasActiveRealPayment || (fullRacun.getPlacano() != null && fullRacun.getPlacano().compareTo(BigDecimal.ZERO) != 0)) {
+                    mainHandler.post(() -> {
+                        if (binding != null) binding.pbLoading.setVisibility(View.GONE);
+                        if (getContext() != null) {
+                            Toast.makeText(requireContext(),
+                                    "Račun #" + racunId + " ima vneseno plačilo — najprej pobrišite plačilo!",
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    });
+                    return;
+                }
+
+                String bkarta = fullRacun.getBkartaId() != null ? fullRacun.getBkartaId().trim() : "";
+                boolean hasBkarta = !bkarta.isEmpty() && !"0".equals(bkarta) && !"null".equalsIgnoreCase(bkarta) && !"anyType{}".equals(bkarta);
+                if ((fullRacun.getLojalnostId() != null && fullRacun.getLojalnostId() > 0)
+                        || (fullRacun.getAkcijaId() != null && fullRacun.getAkcijaId() > 0)
+                        || hasBkarta) {
+                    mainHandler.post(() -> {
+                        if (binding != null) binding.pbLoading.setVisibility(View.GONE);
+                        if (getContext() != null) {
+                            Toast.makeText(requireContext(),
+                                    "Račun #" + racunId + " ima aktivno lojalnost, akcijo ali bazensko karto — brisanje ni dovoljeno!",
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    });
+                    return;
+                }
+
+                boolean hasActivePozic = false;
+                boolean hasSentPozic = false;
+                if (fullRacun.getRacPozic() != null) {
+                    for (PozicijaTp p : fullRacun.getRacPozic()) {
+                        if (p != null && !p.isRowDeleted()) {
+                            hasActivePozic = true;
+                            if (p.getPozicijaId() > 0) {
+                                hasSentPozic = true;
+                            }
+                        }
+                    }
+                }
+
+                if (hasSentPozic && !g.isStornoPoslanegaNarocilaDovoljen()) {
+                    g.vpisiKronologijoDebugL0("BrisanjeRacuna BLOKIRANO R:" + racunId + " razlog=ni pravice SStorniraPoslanoNarocilo");
+                    mainHandler.post(() -> {
+                        if (binding != null) binding.pbLoading.setVisibility(View.GONE);
+                        if (getContext() != null) {
+                            Toast.makeText(requireContext(),
+                                    "Nimate pravice za brisanje/storniranje že poslanega naročila!",
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    });
+                    return;
+                }
+
+                Integer tocilnicaId = fullRacun.getTocilnicaId();
+
+                // 1. korak (če ima račun še aktivne postavke ali Popust 99): najprej izbriši vse postavke na strežniku
+                if (hasActivePozic || hasPopust99) {
+                    if (fullRacun.getRacPozic() != null) {
+                        for (PozicijaTp p : fullRacun.getRacPozic()) {
+                            if (p != null && !p.isRowDeleted()) {
+                                g.vpisiKronologijoDebugL0("POZICIJA BRISANJE (brisanje računa) R:" + racunId
+                                        + " P:" + p.getPozicijaId() + " N4:" + p.getNivo4Id() + " Kol:" + p.getKolicina());
+                                p.setRowDeleted(true);
+                            }
+                        }
+                    }
+                    if (fullRacun.getRacPlaci() != null) {
+                        for (PlaciloTp pl : fullRacun.getRacPlaci()) {
+                            if (pl != null && !pl.isRowDeleted() && pl.getPlaciloId() == 99) {
+                                pl.setRowDeleted(true);
+                            }
+                        }
+                    }
+                    fullRacun.setZnesek(BigDecimal.ZERO);
+                    fullRacun.setPlacano(BigDecimal.ZERO);
+
+                    si.ros.RosKasa.models.GetRacunRsTp clearResp =
+                            RosKasaSoapClient.setRacun(serverUrl, token, mobileId, fullRacun);
+
+                    RacunTp refreshed = null;
+                    try {
+                        refreshed = RosKasaSoapClient.getRacun(serverUrl, token, racunId);
+                    } catch (Exception ignored) {}
+
+                    if (refreshed != null) {
+                        fullRacun = refreshed;
+                    } else if (clearResp != null && clearResp.getRacGlava() != null) {
+                        fullRacun = clearResp.getRacGlava();
+                        if (fullRacun.getRacPozic() != null) fullRacun.getRacPozic().clear();
+                        if (fullRacun.getRacPlaci() != null) fullRacun.getRacPlaci().clear();
+                        if (fullRacun.getOriginalObject() != null) {
+                            if (fullRacun.getOriginalObject().getRacPozic() != null) {
+                                fullRacun.getOriginalObject().getRacPozic().clear();
+                            }
+                            if (fullRacun.getOriginalObject().getRacPlaci() != null) {
+                                fullRacun.getOriginalObject().getRacPlaci().clear();
+                            }
+                        }
+                    } else {
+                        fullRacun = null;
+                    }
+                }
+
+                // 2. korak: izbriši prazno glavo računa (RACGLAVA.RowDeleted = true)
+                if (fullRacun != null) {
+                    if (fullRacun.getRacPozic() != null) fullRacun.getRacPozic().clear();
+                    if (fullRacun.getRacPlaci() != null) fullRacun.getRacPlaci().clear();
+                    fullRacun.setZnesek(BigDecimal.ZERO);
+                    fullRacun.setPlacano(BigDecimal.ZERO);
+                    fullRacun.setRowDeleted(true);
+                    RosKasaSoapClient.setRacun(serverUrl, token, mobileId, fullRacun);
+                    g.setCurrentRacun(fullRacun);
+                } else {
+                    RacunTp deletedMarker = new RacunTp();
+                    deletedMarker.setRacunId(racunId);
+                    deletedMarker.setRowDeleted(true);
+                    g.setCurrentRacun(deletedMarker);
+                }
+
+                if (prefs.getActiveRacunId() == racunId) {
+                    prefs.setActiveRacunId(0);
+                    g.setCurrentRacun(null);
+                }
+                RosKasaSoapClient.vpisKronologijeAsync(serverUrl, token, prefs.getMobileId(),
+                        "GLAVA BRISANJE R:" + racunId,
+                        g.getTekocaOsebaId(), tocilnicaId);
+
+                mainHandler.post(() -> {
+                    if (binding != null) binding.pbLoading.setVisibility(View.GONE);
+                    if (getContext() != null) {
+                        Toast.makeText(requireContext(), "Račun #" + racunId + " je bil izbrisan.", Toast.LENGTH_SHORT).show();
+                    }
+                    loadRacuniFromApi();
+                });
+            } catch (Exception e) {
+                Globals.getInstance().vpisiNapakoKronologija("BrisanjeRacuna R:" + racunId, e);
+                mainHandler.post(() -> {
+                    if (binding != null) binding.pbLoading.setVisibility(View.GONE);
+                    if (getContext() != null) {
+                        Toast.makeText(requireContext(), "Napaka pri brisanju računa #" + racunId + ": " + e.getMessage(), Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        });
     }
 
     @Override

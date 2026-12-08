@@ -21,6 +21,7 @@ public class AppPreferences {
     private static final String KEY_DAVCNA_ZAFURS = "davcna_zafurs";
     private static final String KEY_PRINTER_RACUNI = "PRINTER_RACUNI";
     private static final String KEY_ACTIVE_RACUN_ID = "active_racun_id";
+    private static final String KEY_RACUNI_SORT_MODE = "racuni_sort_mode";
     private static final String KEY_KUHINJA_ID = "kuhinja_id";
     private static final String KEY_TOCILNICA_ID = "tocilnica_id";
     private static final String KEY_F_POS_ID_VAL = "f_pos_id_val";
@@ -229,6 +230,14 @@ public class AppPreferences {
     public void setActiveRacunId(int racunId) {
         prefs.edit().putInt(KEY_ACTIVE_RACUN_ID, racunId).apply();
         Globals.getInstance().setActiveRacunId(racunId);
+    }
+
+    public int getRacuniSortMode() {
+        return prefs.getInt(KEY_RACUNI_SORT_MODE, 0);
+    }
+
+    public void setRacuniSortMode(int sortMode) {
+        prefs.edit().putInt(KEY_RACUNI_SORT_MODE, sortMode).apply();
     }
 
     public int getTipkePosId() {

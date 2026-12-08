@@ -186,11 +186,16 @@
             android:textColor="#FFFFFF" />
 
         <!-- Vrstica 3 -->
-        <View
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnSort"
+            style="@style/PosButtonStyle"
             android:layout_width="0dp"
             android:layout_height="50dp"
             android:layout_columnWeight="1"
-            android:layout_gravity="fill" />
+            android:layout_gravity="fill"
+            android:backgroundTint="@color/pos_accent_blue"
+            android:text="@string/btn_sort_datum_desc"
+            android:textColor="#FFFFFF" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnPrikaz"
@@ -200,6 +205,8 @@
             android:layout_columnWeight="1"
             android:layout_gravity="fill"
             android:backgroundTint="@color/pos_btn_normal"
+            android:enabled="false"
+            android:alpha="0.45"
             android:text="Prikaz"
             android:textColor="#FFFFFF" />
 

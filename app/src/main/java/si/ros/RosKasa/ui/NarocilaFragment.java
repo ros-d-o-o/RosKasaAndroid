@@ -75,7 +75,9 @@ public class NarocilaFragment extends Fragment {
     private boolean hasUnsavedChanges = false;
     private volatile boolean isOperationInProgress = false;
     private long lastActionTime = 0;
+    private long lastPostTime = 0;
     private static final long DEBOUNCE_DELAY = 1000;
+    private static final long POST_DEBOUNCE_DELAY = 400;
     private boolean cena2LockedByHolidayOrWeekend = false;
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
@@ -228,7 +230,16 @@ public class NarocilaFragment extends Fragment {
                     mainHandler.post(() -> {
                         if (loaded != null) {
                             currentRacun = loaded;
-                            hasUnsavedChanges = false;
+                            boolean healedStaleEmptyZnesek = false;
+                            if (loaded.getStatus() == 1
+                                    && (loaded.getStornoRacunId() == null || loaded.getStornoRacunId() == 0)
+                                    && (loaded.getRacPozic() == null || loaded.getRacPozic().isEmpty())
+                                    && loaded.getZnesek() != null
+                                    && loaded.getZnesek().compareTo(BigDecimal.ZERO) > 0) {
+                                loaded.posodobiZnesekIzNarocila();
+                                healedStaleEmptyZnesek = true;
+                            }
+                            hasUnsavedChanges = healedStaleEmptyZnesek;
                             Globals.getInstance().setCurrentRacun(loaded);
                             if (loaded.getMarker() != null && !loaded.getMarker().trim().isEmpty()) {
                                 activeMarker = loaded.getMarker().trim();
@@ -1883,11 +1894,15 @@ public class NarocilaFragment extends Fragment {
 
     private void handlePostNarocilo(final Fragment targetFragmentOnSuccess) {
         long now = SystemClock.elapsedRealtime();
-        if (isOperationInProgress || (now - lastActionTime < DEBOUNCE_DELAY)) {
+        if (isOperationInProgress) {
             Log.d(TAG, "handlePostNarocilo: Zahteva ignorirana, operacija že poteka.");
             return;
         }
-        lastActionTime = now;
+        if (targetFragmentOnSuccess == null && (now - lastPostTime < POST_DEBOUNCE_DELAY)) {
+            Log.d(TAG, "handlePostNarocilo: Prehiter dvojni klik na Naroči ignoriran.");
+            return;
+        }
+        lastPostTime = now;
 
         if (isRacunZaklenjen()) {
             Toast.makeText(requireContext(), "Račun je zaključen! Pošiljanje naročila ni dovoljeno.", Toast.LENGTH_LONG).show();
@@ -1959,6 +1974,7 @@ public class NarocilaFragment extends Fragment {
                 if (currentRacun.getStKopij() == null) {
                     currentRacun.setStKopij(0);
                 }
+                currentRacun.posodobiZnesekIzNarocila();
                 currentRacun.preracunajVsote();
 
                 // 3. SOAP klic setRacun
@@ -3592,6 +3608,7 @@ public class NarocilaFragment extends Fragment {
 
         if (modifiedCount > 0) {
             hasUnsavedChanges = true;
+            currentRacun.posodobiZnesekIzNarocila();
             currentRacun.preracunajVsote();
             populateOrderItemsFromCurrentRacun();
         }

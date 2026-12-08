@@ -48,6 +48,18 @@ public class RacunSeznamAdapter extends RecyclerView.Adapter<RacunSeznamAdapter.
         return null;
     }
 
+    public void selectByRacunId(int racunId) {
+        if (racunId <= 0) return;
+        for (int i = 0; i < items.size(); i++) {
+            RacunSeznamItem it = items.get(i);
+            if (it != null && it.getRacunId() == racunId) {
+                selectedPosition = i;
+                notifyDataSetChanged();
+                return;
+            }
+        }
+    }
+
     @NonNull
     @Override
     public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
