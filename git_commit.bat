@@ -124,8 +124,9 @@ if "%commit_msg%"=="" (
 )
 
 echo.
-echo 1. Dodajanje sprememb (git add .)...
+echo 1. Dodajanje sprememb (git add - brez *.mp4 in docs/video)...
 git add .
+git rm -r --cached --ignore-unmatch "*.mp4" "docs/video" > nul 2>&1
 
 echo.
 echo 2. Shranjevanje sprememb (git commit)...
