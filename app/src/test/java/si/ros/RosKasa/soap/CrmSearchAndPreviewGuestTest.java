@@ -47,6 +47,17 @@ public class CrmSearchAndPreviewGuestTest {
     }
 
     @Test
+    public void buildCaseInsensitiveSearchVariants_coversTitleUpperLowerAndSlovenianChars() {
+        java.util.List<String> variants = RosKasaSoapClient.buildCaseInsensitiveSearchVariants("  černe-kolar janez ");
+        assertTrue("Mora vsebovati original (trimmed)", variants.contains("černe-kolar janez"));
+        assertTrue("Mora vsebovati Title Case s šumniki", variants.contains("Černe-Kolar Janez"));
+        assertTrue("Mora vsebovati VELIKE ČRKE s šumniki", variants.contains("ČERNE-KOLAR JANEZ"));
+        // Deduplikacija: brez podvojitev
+        assertTrue("Ne sme vsebovati podvojenih različic",
+                variants.size() == new java.util.HashSet<>(variants).size());
+    }
+
+    @Test
     public void receiptPreview_withHotelKreditPrintData_showsGuestRoomInfo() {
         RacunTp racun = new RacunTp();
         racun.setRacunId(70001);

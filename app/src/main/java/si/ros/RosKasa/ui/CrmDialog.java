@@ -5,10 +5,13 @@ import android.content.Context;
 import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -58,6 +61,18 @@ public class CrmDialog {
         return s.substring(i);
     }
 
+    private static int dp(Context context, int dp) {
+        return Math.round(dp * context.getResources().getDisplayMetrics().density);
+    }
+
+    private static void hideKeyboard(Context context, View view) {
+        if (context == null || view == null) return;
+        InputMethodManager imm = (InputMethodManager) context.getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.hideSoftInputFromWindow(view.getWindowToken(), 0);
+        }
+    }
+
     public static void show(Context context, int racunId, String currentCrmId, OnCrmSelectedListener listener) {
         Dialog dialog = new Dialog(context);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -65,24 +80,29 @@ public class CrmDialog {
         LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(0xFF1E272C);
-        root.setPadding(32, 28, 32, 28);
+        root.setPadding(dp(context, 16), dp(context, 14), dp(context, 16), dp(context, 14));
+        root.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         TextView tvTitle = new TextView(context);
         tvTitle.setText("CRM GOST / KARTICA ZVESTOBE");
         tvTitle.setTextColor(Color.WHITE);
-        tvTitle.setTextSize(17);
+        tvTitle.setTextSize(19);
         tvTitle.setTypeface(null, android.graphics.Typeface.BOLD);
         tvTitle.setGravity(Gravity.CENTER);
-        tvTitle.setPadding(0, 0, 0, 16);
+        tvTitle.setPadding(0, 0, 0, dp(context, 12));
         root.addView(tvTitle);
 
         EditText etInput = new EditText(context);
         etInput.setHint("Št. kartice ali priimek/ime gosta...");
         etInput.setTextColor(Color.WHITE);
-        etInput.setHintTextColor(0xFF78909C);
+        etInput.setHintTextColor(0xFF90A4AE);
+        etInput.setTextSize(17);
         etInput.setBackgroundColor(0xFF263238);
-        etInput.setPadding(20, 18, 20, 18);
+        etInput.setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 12));
+        etInput.setMinHeight(dp(context, 52));
         etInput.setSingleLine(true);
+        etInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         if (currentCrmId != null && !currentCrmId.trim().isEmpty()) {
             etInput.setText(currentCrmId.trim());
         }
@@ -91,23 +111,27 @@ public class CrmDialog {
         LinearLayout btnSearchRow = new LinearLayout(context);
         btnSearchRow.setOrientation(LinearLayout.HORIZONTAL);
         btnSearchRow.setBaselineAligned(false);
-        btnSearchRow.setPadding(0, 14, 0, 10);
+        btnSearchRow.setPadding(0, dp(context, 10), 0, dp(context, 8));
 
         Button btnPoKartici = new Button(context);
         btnPoKartici.setText("Preveri kartico");
         btnPoKartici.setTextColor(Color.WHITE);
+        btnPoKartici.setTextSize(15);
+        btnPoKartici.setMinHeight(dp(context, 48));
         btnPoKartici.setBackgroundColor(0xFF00897B);
         LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp1.setMarginEnd(8);
+        lp1.setMarginEnd(dp(context, 6));
         btnPoKartici.setLayoutParams(lp1);
         btnSearchRow.addView(btnPoKartici);
 
         Button btnIsciGosta = new Button(context);
         btnIsciGosta.setText("Išči gosta");
         btnIsciGosta.setTextColor(Color.WHITE);
+        btnIsciGosta.setTextSize(15);
+        btnIsciGosta.setMinHeight(dp(context, 48));
         btnIsciGosta.setBackgroundColor(0xFF1565C0);
         LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp2.setMarginStart(8);
+        lp2.setMarginStart(dp(context, 6));
         btnIsciGosta.setLayoutParams(lp2);
         btnSearchRow.addView(btnIsciGosta);
         root.addView(btnSearchRow);
@@ -117,20 +141,22 @@ public class CrmDialog {
         root.addView(pb);
 
         ScrollView scroll = new ScrollView(context);
-        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 360);
-        scrollLp.topMargin = 10;
-        scrollLp.bottomMargin = 14;
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        scrollLp.topMargin = dp(context, 6);
+        scrollLp.bottomMargin = dp(context, 12);
         scroll.setLayoutParams(scrollLp);
         scroll.setBackgroundColor(0xFF263238);
+        scroll.setFillViewport(true);
 
         LinearLayout resultsBox = new LinearLayout(context);
         resultsBox.setOrientation(LinearLayout.VERTICAL);
-        resultsBox.setPadding(16, 16, 16, 16);
+        resultsBox.setPadding(dp(context, 12), dp(context, 12), dp(context, 12), dp(context, 12));
 
         TextView tvInfo = new TextView(context);
         tvInfo.setText("Prislonite CRM kartico, vnesite številko kartice ali poiščite gosta po imenu.");
         tvInfo.setTextColor(0xFFB0BEC5);
-        tvInfo.setTextSize(14);
+        tvInfo.setTextSize(15);
         resultsBox.addView(tvInfo);
 
         scroll.addView(resultsBox);
@@ -143,26 +169,33 @@ public class CrmDialog {
         Button btnCancel = new Button(context);
         btnCancel.setText("Prekliči");
         btnCancel.setTextColor(Color.WHITE);
+        btnCancel.setTextSize(15);
+        btnCancel.setMinHeight(dp(context, 50));
         btnCancel.setBackgroundColor(0xFF455A64);
         LinearLayout.LayoutParams flp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        flp1.setMarginEnd(8);
+        flp1.setMarginEnd(dp(context, 6));
         btnCancel.setLayoutParams(flp1);
         footerRow.addView(btnCancel);
 
         Button btnPotrdi = new Button(context);
         btnPotrdi.setText("Potrdi CRM");
         btnPotrdi.setTextColor(Color.WHITE);
+        btnPotrdi.setTextSize(15);
+        btnPotrdi.setMinHeight(dp(context, 50));
         btnPotrdi.setBackgroundColor(0xFF2E7D32);
         btnPotrdi.setEnabled(false);
         LinearLayout.LayoutParams flp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        flp2.setMarginStart(8);
+        flp2.setMarginStart(dp(context, 6));
         btnPotrdi.setLayoutParams(flp2);
         footerRow.addView(btnPotrdi);
         root.addView(footerRow);
 
         dialog.setContentView(root);
         if (dialog.getWindow() != null) {
-            dialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            DisplayMetrics dm = context.getResources().getDisplayMetrics();
+            int dialogWidth = (int) (dm.widthPixels * 0.96f);
+            int dialogHeight = (int) (dm.heightPixels * 0.85f);
+            dialog.getWindow().setLayout(dialogWidth, dialogHeight);
         }
 
         final String[] selectedCrmId = {""};
@@ -220,7 +253,8 @@ public class CrmDialog {
                         sb.append(String.format(Locale.GERMAN, "CRM popust: %.2f %%", selectedPopust[0]));
                         tvDetails.setText(sb.toString());
                         tvDetails.setTextColor(Color.WHITE);
-                        tvDetails.setTextSize(15);
+                        tvDetails.setTextSize(16);
+                        tvDetails.setLineSpacing(0f, 1.25f);
                         resultsBox.addView(tvDetails);
                         btnPotrdi.setEnabled(true);
                     });
@@ -234,6 +268,7 @@ public class CrmDialog {
         };
 
         btnPoKartici.setOnClickListener(v -> {
+            hideKeyboard(context, etInput);
             String raw = etInput.getText() != null ? etInput.getText().toString().trim() : "";
             if (raw.isEmpty()) {
                 Toast.makeText(context, "Vnesite številko kartice!", Toast.LENGTH_SHORT).show();
@@ -242,7 +277,8 @@ public class CrmDialog {
             loadCrmInfo.accept(raw, 0L);
         });
 
-        btnIsciGosta.setOnClickListener(v -> {
+        Runnable runGuestSearch = () -> {
+            hideKeyboard(context, etInput);
             String q = etInput.getText() != null ? etInput.getText().toString().trim() : "";
             if (q.length() < 2) {
                 Toast.makeText(context, "Vnesite vsaj 2 znaka za iskanje gosta!", Toast.LENGTH_SHORT).show();
@@ -252,7 +288,7 @@ public class CrmDialog {
             btnPotrdi.setEnabled(false);
             executor.execute(() -> {
                 try {
-                    List<RosKasaSoapClient.CrmGostItem> gosti = RosKasaSoapClient.searchGost(
+                    List<RosKasaSoapClient.CrmGostItem> gosti = RosKasaSoapClient.searchGostCaseInsensitive(
                             prefs.getServerUrl(), prefs.getToken(), q);
                     mainHandler.post(() -> {
                         pb.setVisibility(View.GONE);
@@ -261,6 +297,7 @@ public class CrmDialog {
                             TextView tvNone = new TextView(context);
                             tvNone.setText("Ni najdenih gostov za: \"" + q + "\"");
                             tvNone.setTextColor(0xFFB0BEC5);
+                            tvNone.setTextSize(15);
                             resultsBox.addView(tvNone);
                             return;
                         }
@@ -268,11 +305,15 @@ public class CrmDialog {
                             Button rowBtn = new Button(context);
                             rowBtn.setText(g.naziv + (!g.naslov.isEmpty() ? (" (" + g.naslov + ")") : ""));
                             rowBtn.setTextColor(Color.WHITE);
+                            rowBtn.setTextSize(16);
                             rowBtn.setBackgroundColor(0xFF37474F);
                             rowBtn.setAllCaps(false);
                             rowBtn.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-                            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                            rlp.bottomMargin = 8;
+                            rowBtn.setMinHeight(dp(context, 54));
+                            rowBtn.setPadding(dp(context, 14), dp(context, 10), dp(context, 14), dp(context, 10));
+                            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                            rlp.bottomMargin = dp(context, 8);
                             rowBtn.setLayoutParams(rlp);
                             rowBtn.setOnClickListener(rv -> loadCrmInfo.accept("", g.gostId));
                             resultsBox.addView(rowBtn);
@@ -285,6 +326,21 @@ public class CrmDialog {
                     });
                 }
             });
+        };
+
+        btnIsciGosta.setOnClickListener(v -> runGuestSearch.run());
+
+        etInput.setOnEditorActionListener((tv, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                String raw = etInput.getText() != null ? etInput.getText().toString().trim() : "";
+                if (!raw.isEmpty() && raw.matches("\\d+")) {
+                    btnPoKartici.performClick();
+                } else {
+                    runGuestSearch.run();
+                }
+                return true;
+            }
+            return false;
         });
 
         if (context instanceof MainActivity) {

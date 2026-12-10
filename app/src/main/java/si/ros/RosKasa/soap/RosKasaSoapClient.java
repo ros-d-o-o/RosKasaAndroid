@@ -5280,6 +5280,88 @@ public class RosKasaSoapClient {
         return request;
     }
 
+    /**
+     * Pripravi unikatne različice velikih/malih črk za iskalni niz (kot vneseno, Začetnice, VELIKE, male),
+     * ker strežniška SOAP metoda searchGost izvaja iskanje občutljivo na velikost črk.
+     */
+    static List<String> buildCaseInsensitiveSearchVariants(String query) {
+        String trimmed = query != null ? query.trim() : "";
+        java.util.LinkedHashSet<String> variants = new java.util.LinkedHashSet<>();
+        if (trimmed.isEmpty()) {
+            variants.add("");
+            return new ArrayList<>(variants);
+        }
+        Locale slLocale = new Locale("sl", "SI");
+        variants.add(trimmed);
+        variants.add(toTitleCase(trimmed, slLocale));
+        variants.add(trimmed.toUpperCase(slLocale));
+        variants.add(trimmed.toLowerCase(slLocale));
+        return new ArrayList<>(variants);
+    }
+
+    private static String toTitleCase(String input, Locale locale) {
+        String lower = input.toLowerCase(locale);
+        StringBuilder sb = new StringBuilder(lower.length());
+        boolean capitalizeNext = true;
+        for (int i = 0; i < lower.length(); i++) {
+            char ch = lower.charAt(i);
+            if (Character.isWhitespace(ch) || ch == '-' || ch == '/' || ch == '.') {
+                sb.append(ch);
+                capitalizeNext = true;
+            } else if (capitalizeNext) {
+                sb.append(String.valueOf(ch).toUpperCase(locale));
+                capitalizeNext = false;
+            } else {
+                sb.append(ch);
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Iskanje CRM gostov neobčutljivo na velike/male črke: izvede searchGost za vse unikatne
+     * različice velikosti črk (vneseno, Začetnice, VELIKE, male), združi brez podvajanj po GOST_ID
+     * in uredi po abecedi.
+     */
+    public static List<CrmGostItem> searchGostCaseInsensitive(String serverUrl, String token, String query) throws Exception {
+        List<String> variants = buildCaseInsensitiveSearchVariants(query);
+        java.util.LinkedHashMap<String, CrmGostItem> merged = new java.util.LinkedHashMap<>();
+        Exception lastError = null;
+        int successCount = 0;
+
+        for (String variant : variants) {
+            try {
+                List<CrmGostItem> partial = searchGost(serverUrl, token, variant);
+                successCount++;
+                if (partial != null) {
+                    for (CrmGostItem item : partial) {
+                        if (item == null) continue;
+                        String key = item.gostId > 0
+                                ? ("ID:" + item.gostId)
+                                : ("TXT:" + item.naziv + "|" + item.naslov);
+                        if (!merged.containsKey(key)) {
+                            merged.put(key, item);
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                lastError = e;
+            }
+        }
+
+        if (successCount == 0 && lastError != null) {
+            throw lastError;
+        }
+
+        List<CrmGostItem> result = new ArrayList<>(merged.values());
+        java.text.Collator slCollator = java.text.Collator.getInstance(new Locale("sl", "SI"));
+        slCollator.setStrength(java.text.Collator.PRIMARY);
+        result.sort((a, b) -> slCollator.compare(
+                a.naziv != null ? a.naziv : "",
+                b.naziv != null ? b.naziv : ""));
+        return result;
+    }
+
     public static List<CrmGostItem> searchGost(String serverUrl, String token, String query) throws Exception {
         String methodName = "searchGost";
         String soapAction = NAMESPACE + "/" + methodName;
