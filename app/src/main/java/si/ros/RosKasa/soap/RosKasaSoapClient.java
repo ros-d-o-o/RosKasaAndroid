@@ -5272,12 +5272,18 @@ public class RosKasaSoapClient {
         public String naslov = "";
     }
 
+    static SoapObject buildSearchGostRequest(String query, String token) {
+        SoapObject request = new SoapObject(NAMESPACE, "searchGost");
+        // WSDL: <s:element name="search" type="s:string"/> <s:element name="token" type="s:string"/>
+        request.addProperty("search", query != null ? query.trim() : "");
+        if (token != null && !token.isEmpty()) request.addProperty("token", token);
+        return request;
+    }
+
     public static List<CrmGostItem> searchGost(String serverUrl, String token, String query) throws Exception {
         String methodName = "searchGost";
         String soapAction = NAMESPACE + "/" + methodName;
-        SoapObject request = new SoapObject(NAMESPACE, methodName);
-        request.addProperty("isci", query != null ? query : "");
-        if (token != null && !token.isEmpty()) request.addProperty("token", token);
+        SoapObject request = buildSearchGostRequest(query, token);
 
         SoapSerializationEnvelope envelope = createEnvelope(request);
         HttpTransportSE transport = new HttpTransportSE(formatEndpoint(serverUrl), TIMEOUT_MS);
@@ -5302,7 +5308,13 @@ public class RosKasaSoapClient {
                         String idStr = getPropertyStringSafe(s, "GOST_ID");
                         if (idStr != null) { try { it.gostId = Long.parseLong(idStr.trim()); } catch (Exception ignored) {} }
                         String naz = getPropertyStringSafe(s, "NAZIV");
-                        if (naz != null) it.naziv = naz.trim();
+                        if (naz != null && !naz.trim().isEmpty()) {
+                            it.naziv = naz.trim();
+                        } else {
+                            String ime = getPropertyStringSafe(s, "IME");
+                            String priimek = getPropertyStringSafe(s, "PRIIMEK");
+                            it.naziv = ((ime != null ? ime.trim() : "") + " " + (priimek != null ? priimek.trim() : "")).trim();
+                        }
                         String nas = getPropertyStringSafe(s, "NASLOV");
                         if (nas != null) it.naslov = nas.trim();
                         result.add(it);
@@ -5327,13 +5339,14 @@ public class RosKasaSoapClient {
         String soapAction = NAMESPACE + "/" + methodName;
         SoapObject request = new SoapObject(NAMESPACE, methodName);
         SoapObject rq = new SoapObject(NAMESPACE, "CrmInfoRqTp");
-        rq.addProperty("BAREA", 2);
-        if (stKartice != null && !stKartice.trim().isEmpty()) {
-            rq.addProperty("STKARTICE", stKartice.trim());
-        }
+        // WSDL sequence: GOST_ID, STKARTICE, BAREA, STR_MESTO_ID
         if (gostId != null && gostId > 0) {
             rq.addProperty("GOST_ID", gostId);
         }
+        if (stKartice != null && !stKartice.trim().isEmpty()) {
+            rq.addProperty("STKARTICE", stKartice.trim());
+        }
+        rq.addProperty("BAREA", 2);
         rq.addProperty("STR_MESTO_ID", 0);
         request.addProperty("rq", rq);
         if (token != null && !token.isEmpty()) request.addProperty("token", token);
@@ -5370,11 +5383,12 @@ public class RosKasaSoapClient {
             String methodName = "gdprLog";
             String soapAction = NAMESPACE + "/" + methodName;
             SoapObject request = new SoapObject(NAMESPACE, methodName);
-            request.addProperty("entiteta", entiteta);
-            SoapObject ids = new SoapObject(NAMESPACE, "ids");
+            // WSDL: imeLoga, idji (ArrayOfLong), izvor, opis, token
+            request.addProperty("imeLoga", entiteta);
+            SoapObject ids = new SoapObject(NAMESPACE, "idji");
             ids.addProperty("long", id);
-            request.addProperty("ids", ids);
-            request.addProperty("aplikacija", aplikacija);
+            request.addProperty("idji", ids);
+            request.addProperty("izvor", aplikacija);
             request.addProperty("opis", opis);
             if (token != null && !token.isEmpty()) request.addProperty("token", token);
 

@@ -61,6 +61,8 @@ import si.ros.RosKasa.models.PozicijaTp;
 import si.ros.RosKasa.models.RacunSeznamItem;
 import si.ros.RosKasa.models.RacunTp;
 import si.ros.RosKasa.print.BluetoothPrintHelper;
+import si.ros.RosKasa.print.PrintDataHandler;
+import si.ros.RosKasa.print.PrintDataWS;
 import si.ros.RosKasa.print.RacunPrintBuilder;
 import si.ros.RosKasa.soap.RosKasaSoapClient;
 
@@ -1147,8 +1149,13 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                     int k = (r.getStatus() >= 2) ? (curStk + 1) : 0;
                     stKopijHolder[0] = k;
 
+                    // Pridobi dodatne podatke za izpis (gost iz sobe - getPrijava, skupina, partner, slip, CRM)
+                    // enako kot pri tiskanju računa, brez stranskih učinkov na strežniku
+                    PrintDataWS printData = PrintDataHandler.retrievePrintDataForPreview(
+                            prefs.getServerUrl(), prefs.getToken(), r, Globals.getInstance());
+
                     RacunPrintBuilder.ReceiptResult printRes =
-                            RacunPrintBuilder.buildReceipt(r, Globals.getInstance(), k);
+                            RacunPrintBuilder.buildReceipt(r, Globals.getInstance(), k, printData);
 
                     mainHandler.post(() -> {
                         pbLoading.setVisibility(View.GONE);

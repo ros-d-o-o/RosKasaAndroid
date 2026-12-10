@@ -253,10 +253,22 @@ public class PrintDataHandler {
      * Kaskadno asinhrono pridobivanje vseh manjkajočih podatkov pred tiskom (skladno z Delphi uPrintData.pas).
      */
     public static PrintDataWS retrievePrintData(String serverUrl, String token, RacunTp racun, Globals globals) {
-        return retrievePrintData(serverUrl, token, racun, globals, false);
+        return retrievePrintData(serverUrl, token, racun, globals, false, false);
     }
 
     public static PrintDataWS retrievePrintData(String serverUrl, String token, RacunTp racun, Globals globals, boolean isReprint) {
+        return retrievePrintData(serverUrl, token, racun, globals, isReprint, false);
+    }
+
+    /**
+     * Pridobi dodatne podatke za predogled računa (gost iz sobe - getPrijava, skupina, partner, slip, CRM info)
+     * brez stranskih učinkov na strežniku (ne kliče akcijaSetKuponiRacuna in ne crmTocke).
+     */
+    public static PrintDataWS retrievePrintDataForPreview(String serverUrl, String token, RacunTp racun, Globals globals) {
+        return retrievePrintData(serverUrl, token, racun, globals, true, true);
+    }
+
+    public static PrintDataWS retrievePrintData(String serverUrl, String token, RacunTp racun, Globals globals, boolean isReprint, boolean previewOnly) {
         PrintDataWS data = new PrintDataWS();
         data.initData();
         data.setRacun(racun);
@@ -509,9 +521,12 @@ public class PrintDataHandler {
                 }
 
                 // 2. Klic akcijaSetKuponiRacuna: preveri artikle na računu in KREIRA kupone na strežniku
-                List<AkcijaTp> kuponi = RosKasaSoapClient.akcijaSetKuponiRacuna(serverUrl, token, racId);
+                // (v načinu predogleda NE kreiramo novih kuponov, ampak samo preberemo obstoječe z akcijaGet)
+                List<AkcijaTp> kuponi = previewOnly
+                        ? null
+                        : RosKasaSoapClient.akcijaSetKuponiRacuna(serverUrl, token, racId);
 
-                // 3. Fallback na akcijaGet, če akcijaSetKuponiRacuna ni vrnila seznama neposredno
+                // 3. Fallback na akcijaGet, če akcijaSetKuponiRacuna ni vrnila seznama neposredno (ali pri predogledu)
                 if (kuponi == null || kuponi.isEmpty()) {
                     kuponi = RosKasaSoapClient.akcijaGet(serverUrl, token, racId);
                 }
@@ -540,7 +555,7 @@ public class PrintDataHandler {
         data.setCrmId(crmId);
         if (!crmId.isEmpty() && serverUrl != null && !serverUrl.trim().isEmpty()) {
             try {
-                if (racun.getStatus() < 2 && racun.getRacunId() > 0) {
+                if (!previewOnly && racun.getStatus() < 2 && racun.getRacunId() > 0) {
                     RosKasaSoapClient.crmTocke(serverUrl, token, racun.getRacunId());
                 }
                 RosKasaSoapClient.CrmInfoResult crmInfo = RosKasaSoapClient.crmInfo(
