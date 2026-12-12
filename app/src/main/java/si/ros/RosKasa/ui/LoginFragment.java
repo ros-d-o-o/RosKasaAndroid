@@ -183,31 +183,70 @@ public class LoginFragment extends Fragment {
         // Google Play Demo bypass (skladno z Delphi FormPrijava / demo registracija)
         if (("DemoGooglePlay".equalsIgnoreCase(uIme) && "1DemoApprove6840".equals(geslo))
                 || "demo".equalsIgnoreCase(rawUrl)) {
-            if (rawUrl.isEmpty() || "demo".equalsIgnoreCase(rawUrl)) {
-                rawUrl = "https://demo.ros.si/KasaWS/KasaService.svc";
-                binding.etServerUrl.setText(rawUrl);
+            rawUrl = "https://web.ros.si/ora/r16f/asmx/kasa.asmx";
+            binding.etServerUrl.setText(rawUrl);
+            mobileId = "6";
+            binding.etMobileId.setText(mobileId);
+
+            // Demo prijava: ne uporabljamo uIme/geslo in ne kličemo getOsebaToken,
+            // temveč neposredno shranimo url, mobileId in demo token (ekvivalent veljavnemu tokenu na napravi)
+            final String demoToken = "lpdZEc84S0ahF-jZz0RaLg";
+            final String demoMobileId = mobileId;
+            final String demoUrl = RosKasaSoapClient.formatEndpoint(rawUrl);
+            if (!demoUrl.equals(rawUrl)) {
+                binding.etServerUrl.setText(demoUrl);
             }
-            if (mobileId.isEmpty() || "demo".equalsIgnoreCase(binding.etServerUrl.getText().toString().trim())) {
-                mobileId = "6";
-                binding.etMobileId.setText(mobileId);
-            } else if ("DemoGooglePlay".equalsIgnoreCase(uIme)) {
-                mobileId = "6";
-                binding.etMobileId.setText(mobileId);
+
+            final android.content.Context appCtx = requireContext().getApplicationContext();
+            si.ros.RosKasa.cache.LocalCacheManager.invalidateLargeSifrantiCache(appCtx);
+            prefs.saveDeviceInfo(demoUrl, demoMobileId, demoToken);
+
+            if (!Globals.isNetworkAvailable(requireContext())) {
+                Toast.makeText(requireContext(), "Opozorilo: Ni internetne povezave! Uporabljeni bodo lokalni podatki.", Toast.LENGTH_LONG).show();
+                Globals.getInstance().vpisiOnNapakaKronologija("Zagon CheckPovezava", "[NI POVEZAVE NA INTERNET] Naprava ob zagonu nima internetne povezave");
+                updateUiMode();
+                return;
             }
-            if (uIme.isEmpty()) {
-                uIme = "DemoGooglePlay";
-                binding.etUsername.setText(uIme);
-            }
-            if (geslo.isEmpty()) {
-                geslo = "1DemoApprove6840";
-                binding.etPassword.setText(geslo);
-            }
+
+            binding.progressBar.setVisibility(View.VISIBLE);
+            binding.btnRegister.setEnabled(false);
+
+            executor.execute(() -> {
+                try {
+                    int mId = 1;
+                    try { mId = Integer.parseInt(demoMobileId); } catch (Exception ignored) {}
+                    MobileSetupTp setup = RosKasaSoapClient.getAppConfig(demoUrl, demoToken, mId);
+                    prefs.saveMobileSetup(setup);
+                    String sifrantiSource = ensureLargeSifrantiLoaded(appCtx, mId);
+                    Globals.getInstance().logStartupCompletedIfPending(sifrantiSource);
+                    Globals.getInstance().posljiOfflineKronologijo();
+                    mainHandler.post(() -> {
+                        if (isAdded() && binding != null) {
+                            binding.progressBar.setVisibility(View.GONE);
+                            binding.btnRegister.setEnabled(true);
+                            updateUiMode();
+                        }
+                    });
+                } catch (Exception e) {
+                    Log.w("LoginFragment", "Napaka pri demo zagonu getAppConfig/šifranti: " + e.getMessage());
+                    if (!RosKasaSoapClient.isServerExceptionLogged(e)) {
+                        Globals.getInstance().vpisiOnNapakaKronologija("Zagon RosKasa v" + Globals.getInstance().getAppVersionInfo(), e);
+                    }
+                    mainHandler.post(() -> {
+                        if (isAdded() && binding != null) {
+                            binding.progressBar.setVisibility(View.GONE);
+                            binding.btnRegister.setEnabled(true);
+                            Toast.makeText(requireContext(), "Povezava ni uspela: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                            updateUiMode();
+                        }
+                    });
+                }
+            });
+            return;
         }
 
-        if (rawUrl != null) {
-            rawUrl = rawUrl.replaceAll("\\s+", "");
-        }
-        if (rawUrl == null || rawUrl.isEmpty() || mobileId.isEmpty() || uIme.isEmpty() || geslo.isEmpty()) {
+        rawUrl = rawUrl.replaceAll("\\s+", "");
+        if (rawUrl.isEmpty() || mobileId.isEmpty() || uIme.isEmpty() || geslo.isEmpty()) {
             Toast.makeText(requireContext(), "Prosim izpolnite vsa polja!", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -277,10 +316,8 @@ public class LoginFragment extends Fragment {
     @Override
     public void onResume() {
         super.onResume();
-        if (getActivity() instanceof MainActivity) {
-            ((MainActivity) getActivity()).setOnNfcTagReadListener(cardInfo -> {
-                mainHandler.post(() -> handleNfcLogin(cardInfo));
-            });
+        if (getActivity() instanceof MainActivity mainAct) {
+            mainAct.setOnNfcTagReadListener(cardInfo -> mainHandler.post(() -> handleNfcLogin(cardInfo)));
         }
     }
 
@@ -392,8 +429,7 @@ public class LoginFragment extends Fragment {
                     }
 
                     // Enkratna SixTap recovery kontrola šele PO prijavi in osvežitvi getAppConfig
-                    if (getActivity() instanceof MainActivity) {
-                        MainActivity mainAct = (MainActivity) getActivity();
+                    if (getActivity() instanceof MainActivity mainAct) {
                         mainAct.runOnUiThread(mainAct::tapOnRecoverExecute);
                     }
 
@@ -424,8 +460,7 @@ public class LoginFragment extends Fragment {
             });
         }
 
-        if (getActivity() instanceof MainActivity) {
-            MainActivity mainAct = (MainActivity) getActivity();
+        if (getActivity() instanceof MainActivity mainAct) {
             mainAct.navigateToFragment(new MizeFragment());
         }
     }
@@ -462,7 +497,7 @@ public class LoginFragment extends Fragment {
                 : (prefs.getTocilnicaId() > 0 ? prefs.getTocilnicaId() : prefs.getHisObrat());
         try {
             List<CenikListAdapter.CenikItem> cenik = RosKasaSoapClient.getCenik(prefs.getServerUrl(), prefs.getToken(), strmId);
-            if (cenik != null && !cenik.isEmpty()) {
+            if (!cenik.isEmpty()) {
                 g.setCachedCenik(cenik);
             }
         } catch (Exception ex) {
@@ -474,7 +509,7 @@ public class LoginFragment extends Fragment {
         if (tipkePosId > 0) {
             try {
                 List<HitraTipkaTp> tipke = RosKasaSoapClient.getHitreTipke(prefs.getServerUrl(), prefs.getToken(), tipkePosId);
-                if (tipke != null && !tipke.isEmpty()) {
+                if (!tipke.isEmpty()) {
                     g.setCachedHitreTipke(tipke);
                 }
             } catch (Exception ex) {
@@ -490,14 +525,14 @@ public class LoginFragment extends Fragment {
         // 5. Storno razlogi
         try {
             List<si.ros.RosKasa.models.StornoRazlogTp> sr = RosKasaSoapClient.getStornoRazlogi(prefs.getServerUrl(), prefs.getToken());
-            if (sr != null && !sr.isEmpty()) g.setCachedStornoRazlogi(sr);
+            if (!sr.isEmpty()) g.setCachedStornoRazlogi(sr);
         } catch (Exception ignored) {}
 
         // 6. Lojalnostni popusti
         if (g.ispLojalnostPopust()) {
             try {
                 List<LojalnostnaTp> loj = RosKasaSoapClient.getLojalnostna(prefs.getServerUrl(), prefs.getToken());
-                if (loj != null && !loj.isEmpty()) {
+                if (!loj.isEmpty()) {
                     g.setCachedLojalnostna(loj);
                 }
             } catch (Exception ex) {

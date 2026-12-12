@@ -5272,12 +5272,100 @@ public class RosKasaSoapClient {
         public String naslov = "";
     }
 
+    static SoapObject buildSearchGostRequest(String query, String token) {
+        SoapObject request = new SoapObject(NAMESPACE, "searchGost");
+        // WSDL: <s:element name="search" type="s:string"/> <s:element name="token" type="s:string"/>
+        request.addProperty("search", query != null ? query.trim() : "");
+        if (token != null && !token.isEmpty()) request.addProperty("token", token);
+        return request;
+    }
+
+    /**
+     * Pripravi unikatne različice velikih/malih črk za iskalni niz (kot vneseno, Začetnice, VELIKE, male),
+     * ker strežniška SOAP metoda searchGost izvaja iskanje občutljivo na velikost črk.
+     */
+    static List<String> buildCaseInsensitiveSearchVariants(String query) {
+        String trimmed = query != null ? query.trim() : "";
+        java.util.LinkedHashSet<String> variants = new java.util.LinkedHashSet<>();
+        if (trimmed.isEmpty()) {
+            variants.add("");
+            return new ArrayList<>(variants);
+        }
+        Locale slLocale = new Locale("sl", "SI");
+        variants.add(trimmed);
+        variants.add(toTitleCase(trimmed, slLocale));
+        variants.add(trimmed.toUpperCase(slLocale));
+        variants.add(trimmed.toLowerCase(slLocale));
+        return new ArrayList<>(variants);
+    }
+
+    private static String toTitleCase(String input, Locale locale) {
+        String lower = input.toLowerCase(locale);
+        StringBuilder sb = new StringBuilder(lower.length());
+        boolean capitalizeNext = true;
+        for (int i = 0; i < lower.length(); i++) {
+            char ch = lower.charAt(i);
+            if (Character.isWhitespace(ch) || ch == '-' || ch == '/' || ch == '.') {
+                sb.append(ch);
+                capitalizeNext = true;
+            } else if (capitalizeNext) {
+                sb.append(String.valueOf(ch).toUpperCase(locale));
+                capitalizeNext = false;
+            } else {
+                sb.append(ch);
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Iskanje CRM gostov neobčutljivo na velike/male črke: izvede searchGost za vse unikatne
+     * različice velikosti črk (vneseno, Začetnice, VELIKE, male), združi brez podvajanj po GOST_ID
+     * in uredi po abecedi.
+     */
+    public static List<CrmGostItem> searchGostCaseInsensitive(String serverUrl, String token, String query) throws Exception {
+        List<String> variants = buildCaseInsensitiveSearchVariants(query);
+        java.util.LinkedHashMap<String, CrmGostItem> merged = new java.util.LinkedHashMap<>();
+        Exception lastError = null;
+        int successCount = 0;
+
+        for (String variant : variants) {
+            try {
+                List<CrmGostItem> partial = searchGost(serverUrl, token, variant);
+                successCount++;
+                if (partial != null) {
+                    for (CrmGostItem item : partial) {
+                        if (item == null) continue;
+                        String key = item.gostId > 0
+                                ? ("ID:" + item.gostId)
+                                : ("TXT:" + item.naziv + "|" + item.naslov);
+                        if (!merged.containsKey(key)) {
+                            merged.put(key, item);
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                lastError = e;
+            }
+        }
+
+        if (successCount == 0 && lastError != null) {
+            throw lastError;
+        }
+
+        List<CrmGostItem> result = new ArrayList<>(merged.values());
+        java.text.Collator slCollator = java.text.Collator.getInstance(new Locale("sl", "SI"));
+        slCollator.setStrength(java.text.Collator.PRIMARY);
+        result.sort((a, b) -> slCollator.compare(
+                a.naziv != null ? a.naziv : "",
+                b.naziv != null ? b.naziv : ""));
+        return result;
+    }
+
     public static List<CrmGostItem> searchGost(String serverUrl, String token, String query) throws Exception {
         String methodName = "searchGost";
         String soapAction = NAMESPACE + "/" + methodName;
-        SoapObject request = new SoapObject(NAMESPACE, methodName);
-        request.addProperty("isci", query != null ? query : "");
-        if (token != null && !token.isEmpty()) request.addProperty("token", token);
+        SoapObject request = buildSearchGostRequest(query, token);
 
         SoapSerializationEnvelope envelope = createEnvelope(request);
         HttpTransportSE transport = new HttpTransportSE(formatEndpoint(serverUrl), TIMEOUT_MS);
@@ -5302,7 +5390,13 @@ public class RosKasaSoapClient {
                         String idStr = getPropertyStringSafe(s, "GOST_ID");
                         if (idStr != null) { try { it.gostId = Long.parseLong(idStr.trim()); } catch (Exception ignored) {} }
                         String naz = getPropertyStringSafe(s, "NAZIV");
-                        if (naz != null) it.naziv = naz.trim();
+                        if (naz != null && !naz.trim().isEmpty()) {
+                            it.naziv = naz.trim();
+                        } else {
+                            String ime = getPropertyStringSafe(s, "IME");
+                            String priimek = getPropertyStringSafe(s, "PRIIMEK");
+                            it.naziv = ((ime != null ? ime.trim() : "") + " " + (priimek != null ? priimek.trim() : "")).trim();
+                        }
                         String nas = getPropertyStringSafe(s, "NASLOV");
                         if (nas != null) it.naslov = nas.trim();
                         result.add(it);
@@ -5327,13 +5421,14 @@ public class RosKasaSoapClient {
         String soapAction = NAMESPACE + "/" + methodName;
         SoapObject request = new SoapObject(NAMESPACE, methodName);
         SoapObject rq = new SoapObject(NAMESPACE, "CrmInfoRqTp");
-        rq.addProperty("BAREA", 2);
-        if (stKartice != null && !stKartice.trim().isEmpty()) {
-            rq.addProperty("STKARTICE", stKartice.trim());
-        }
+        // WSDL sequence: GOST_ID, STKARTICE, BAREA, STR_MESTO_ID
         if (gostId != null && gostId > 0) {
             rq.addProperty("GOST_ID", gostId);
         }
+        if (stKartice != null && !stKartice.trim().isEmpty()) {
+            rq.addProperty("STKARTICE", stKartice.trim());
+        }
+        rq.addProperty("BAREA", 2);
         rq.addProperty("STR_MESTO_ID", 0);
         request.addProperty("rq", rq);
         if (token != null && !token.isEmpty()) request.addProperty("token", token);
@@ -5370,11 +5465,12 @@ public class RosKasaSoapClient {
             String methodName = "gdprLog";
             String soapAction = NAMESPACE + "/" + methodName;
             SoapObject request = new SoapObject(NAMESPACE, methodName);
-            request.addProperty("entiteta", entiteta);
-            SoapObject ids = new SoapObject(NAMESPACE, "ids");
+            // WSDL: imeLoga, idji (ArrayOfLong), izvor, opis, token
+            request.addProperty("imeLoga", entiteta);
+            SoapObject ids = new SoapObject(NAMESPACE, "idji");
             ids.addProperty("long", id);
-            request.addProperty("ids", ids);
-            request.addProperty("aplikacija", aplikacija);
+            request.addProperty("idji", ids);
+            request.addProperty("izvor", aplikacija);
             request.addProperty("opis", opis);
             if (token != null && !token.isEmpty()) request.addProperty("token", token);
 

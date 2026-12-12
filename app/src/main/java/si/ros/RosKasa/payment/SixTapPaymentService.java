@@ -85,6 +85,7 @@ public class SixTapPaymentService {
             }
         }
 
+        g.vpisiKronologijoDebugL1("SIXTAP CHECK OK: R:" + racunId);
         callback.onProceedLaunch();
     }
 
@@ -135,6 +136,7 @@ public class SixTapPaymentService {
             PaymentRecoveryManager.clearPendingPayment(context);
             PaymentRecoveryManager.savePendingPayment(context, "", "", "", sessionId, String.valueOf(racunId), String.valueOf(amountCents));
             PaymentRecoveryManager.setPOSTransactionState(context, PaymentRecoveryManager.POS_STATE_PENDING_POS);
+            g.vpisiKronologijoDebugL1("SIXTAP SHRAMBA STANJA: R:" + racunId + " NovoStanje:PENDING Session:" + sessionId + " Z:" + amountCents + "c");
         }
 
         g.setSixtapintransaction(true);
@@ -203,10 +205,17 @@ public class SixTapPaymentService {
     }
 
     public static SixTapResponse parseResponseIntent(Intent data) {
+        return parseResponseIntent(data, Globals.getInstance().getZadnjiSixRacunId(), "");
+    }
+
+    public static SixTapResponse parseResponseIntent(Intent data, int racunId, String operacija) {
+        Globals g = Globals.getInstance();
+        String opTag = (operacija != null && !operacija.isEmpty()) ? (" Op:" + operacija) : "";
         SixTapResponse resp = new SixTapResponse();
         if (data == null) {
             resp.setResult("Napaka");
             resp.setpFault("Intent data is null");
+            g.vpisiKronologijo("SIXTAP RESPONSE NAPAKA R:" + racunId + opTag + " Intent data is null");
             return resp;
         }
 
@@ -214,6 +223,7 @@ public class SixTapPaymentService {
         if (extras == null) {
             resp.setResult("Napaka");
             resp.setpFault("Extras is null");
+            g.vpisiKronologijo("SIXTAP RESPONSE NAPAKA R:" + racunId + opTag + " Extras is null");
             return resp;
         }
 
@@ -224,13 +234,17 @@ public class SixTapPaymentService {
 
         CharSequence responseSeq = extras.getCharSequence("WPI_RESPONSE");
         if (responseSeq == null) {
+            String extrasSummary = summarizeIntentExtras(data);
             resp.setResult("Napaka");
-            resp.setpFault("WPI_RESPONSE ni vsebovan v Extras");
+            resp.setpFault("WPI_RESPONSE ni vsebovan v Extras (" + extrasSummary + ")");
+            g.vpisiKronologijo("SIXTAP RESPONSE NAPAKA R:" + racunId + opTag + " WPI_RESPONSE ni najden Extras:" + extrasSummary);
             return resp;
         }
 
         String jsonString = responseSeq.toString();
         Log.i(TAG, "SixTap Odgovor JSON: " + jsonString);
+        String sessTag = !resp.getpWpiSessionId().isEmpty() ? (" Session:" + resp.getpWpiSessionId()) : "";
+        logLongSixTapJson(g, "SIXTAP RESPONSE JSON R:" + racunId + opTag + sessTag, jsonString);
 
         try {
             JSONObject root = new JSONObject(jsonString);
@@ -398,9 +412,64 @@ public class SixTapPaymentService {
             Log.e(TAG, "Napaka pri razčlenjevanju WPI JSON odgovora: " + e.getMessage(), e);
             resp.setResult("Napaka");
             resp.setpFault("JSON parse napaka: " + e.getMessage());
+            g.vpisiKronologijo("SIXTAP RESPONSE PARSE NAPAKA R:" + racunId + opTag + " " + e.getMessage());
         }
 
+        g.vpisiKronologijoDebugL1("SIXTAP PARSED R:" + (resp.getpRacunId() > 0 ? resp.getpRacunId() : racunId) + opTag
+                + " Result:" + resp.getResult()
+                + " Err:" + resp.getErrorCondition()
+                + " Remark:" + resp.getRemark()
+                + " M_REF:" + resp.getPaymentSolutionReference()
+                + " Ref:" + resp.getReference()
+                + " Session:" + resp.getpWpiSessionId()
+                + " Amt:" + resp.getAuthorizedAmount()
+                + " ZPOS:" + resp.getZnesekPOS()
+                + " Tip:" + resp.getTipAmount() + "/" + resp.getpNapitnina()
+                + " Brand:" + resp.getBrandName()
+                + " Card:" + resp.getCardnumber()
+                + " AID:" + resp.getApplicationIdentifier()
+                + " ARQC:" + resp.getAcqreference()
+                + " Auth:" + resp.getAuthNumber()
+                + (resp.getpFault().isEmpty() ? "" : (" Fault:" + resp.getpFault())));
+
         return resp;
+    }
+
+    private static void logLongSixTapJson(Globals g, String prefix, String json) {
+        if (g == null || json == null) return;
+        final int maxChunk = 780;
+        if (json.length() <= maxChunk) {
+            g.vpisiKronologijo(prefix + " " + json);
+            return;
+        }
+        int totalParts = (json.length() + maxChunk - 1) / maxChunk;
+        int maxParts = g.isDebugL1() ? totalParts : Math.min(totalParts, 4);
+        for (int i = 0; i < maxParts; i++) {
+            int start = i * maxChunk;
+            int end = Math.min(json.length(), start + maxChunk);
+            g.vpisiKronologijo(prefix + " [" + (i + 1) + "/" + totalParts + "] " + json.substring(start, end));
+        }
+    }
+
+    public static String summarizeIntentExtras(Intent data) {
+        if (data == null) return "intent=null";
+        Bundle extras = data.getExtras();
+        if (extras == null || extras.isEmpty()) return "extras=empty";
+        StringBuilder sb = new StringBuilder();
+        for (String key : extras.keySet()) {
+            if (sb.length() > 0) sb.append(", ");
+            Object val = extras.get(key);
+            String valStr = val != null ? String.valueOf(val) : "null";
+            if (valStr.length() > 300) {
+                valStr = valStr.substring(0, 300) + "...";
+            }
+            sb.append(key).append("=").append(valStr);
+            if (sb.length() > 650) {
+                sb.append("...");
+                break;
+            }
+        }
+        return sb.toString();
     }
 
     public static String cleanSlipText(String rawSlip) {
