@@ -1525,7 +1525,7 @@ public class NarocilaFragment extends Fragment {
         List<QuickKeyAdapter.QuickKey> groupKeys = new ArrayList<>();
 
         if (skupinaId != 1) {
-            QuickKeyAdapter.QuickKey backKey = new QuickKeyAdapter.QuickKey("[ NAZAJ ]", false, true, "NAZAJ", 0);
+            QuickKeyAdapter.QuickKey backKey = new QuickKeyAdapter.QuickKey("[NAZAJ]", false, true, "NAZAJ", 0);
             keys.add(backKey);
         }
 
@@ -1626,7 +1626,7 @@ public class NarocilaFragment extends Fragment {
 
     private void showArticlesForCategoryFallback(String category) {
         List<QuickKeyAdapter.QuickKey> keys = new ArrayList<>();
-        keys.add(new QuickKeyAdapter.QuickKey("[ NAZAJ ]", false, true, category, 0));
+        keys.add(new QuickKeyAdapter.QuickKey("[NAZAJ]", false, true, category, 0));
 
         switch (category) {
             case "PIVO":
