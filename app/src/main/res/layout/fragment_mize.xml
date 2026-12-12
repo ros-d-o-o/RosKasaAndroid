@@ -109,12 +109,23 @@
             android:textColor="#FFFFFF"
             android:visibility="invisible" />
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnKuponAkcija"
+            style="@style/PosButtonStyle"
+            android:layout_width="0dp"
+            android:layout_height="50dp"
+            android:layout_columnWeight="1"
+            android:layout_gravity="fill"
+            android:backgroundTint="#6A1B9A"
+            android:text="Kupon\nakcija"
+            android:textColor="#FFFFFF"
+            android:visibility="invisible" />
+
         <TextView
             android:id="@+id/tvNatakarInfo"
             android:layout_width="0dp"
             android:layout_height="50dp"
-            android:layout_columnWeight="2"
-            android:layout_columnSpan="2"
+            android:layout_columnWeight="1"
             android:layout_gravity="fill"
             android:gravity="center_vertical|end"
             android:paddingEnd="8dp"

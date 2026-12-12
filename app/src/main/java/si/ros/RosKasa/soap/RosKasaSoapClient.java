@@ -35,6 +35,8 @@ import org.xmlpull.v1.XmlPullParserException;
 
 import si.ros.RosKasa.Globals;
 
+import si.ros.RosKasa.models.AkcijaArtikelTp;
+import si.ros.RosKasa.models.AkcijaTp;
 import si.ros.RosKasa.models.CenikVrVrTp;
 import si.ros.RosKasa.models.DodatekTp;
 import si.ros.RosKasa.models.GetRacunRsTp;
@@ -1915,6 +1917,10 @@ public class RosKasaSoapClient {
     }
 
     public static List<KartprijTp> getKartprij(String serverUrl, String token, String najdi, int obratId, Integer destinacijaId, String hisObratiCsv, boolean isDestinacijaSearch) throws Exception {
+        return getKartprij(serverUrl, token, najdi, obratId, destinacijaId, hisObratiCsv, isDestinacijaSearch, false);
+    }
+
+    public static List<KartprijTp> getKartprij(String serverUrl, String token, String najdi, int obratId, Integer destinacijaId, String hisObratiCsv, boolean isDestinacijaSearch, boolean includeDepartingToday) throws Exception {
         String methodName = "getKartprij";
         String soapAction = NAMESPACE + "/" + methodName;
         List<KartprijTp> list = new ArrayList<>();
@@ -1949,6 +1955,11 @@ public class RosKasaSoapClient {
                 if (obratId > 0) {
                     rq.addProperty("OBRAT_ID", obratId);
                 }
+            }
+
+            if (includeDepartingToday) {
+                SimpleDateFormat sdfOdh = new SimpleDateFormat("yyyy-MM-dd'T'00:00:00", Locale.US);
+                rq.addProperty("DAT_ODH_X", sdfOdh.format(new Date()));
             }
 
             request.addProperty("rq", rq);
@@ -2625,6 +2636,30 @@ public class RosKasaSoapClient {
                     if (naz != null) a.setNaziv(naz.trim());
                     String tipNaz = getPropertyStringSafe(resObj, "TIP_NAZIV");
                     if (tipNaz != null) a.setTipNaziv(tipNaz.trim());
+                    String tipAkcStr = getPropertyStringSafe(resObj, "TIP_AKCIJE");
+                    if (tipAkcStr != null) {
+                        try { a.setTipAkcije(Integer.parseInt(tipAkcStr.trim())); } catch (Exception ignored) {}
+                    }
+                    String placIdStr = getPropertyStringSafe(resObj, "PLACILO_ID");
+                    if (placIdStr != null) {
+                        try { a.setPlaciloId(Integer.parseInt(placIdStr.trim())); } catch (Exception ignored) {}
+                    }
+                    String partIdStr = getPropertyStringSafe(resObj, "PARTNER_ID_ZAPLACILO");
+                    if (partIdStr != null) {
+                        try { a.setPartnerIdZaPlacilo(Integer.parseInt(partIdStr.trim())); } catch (Exception ignored) {}
+                    }
+                    String popProcStr = getPropertyStringSafe(resObj, "POPUST_PROC");
+                    if (popProcStr != null && !popProcStr.trim().isEmpty()) {
+                        try { a.setPopustProc(new BigDecimal(popProcStr.replace(",", ".").trim())); } catch (Exception ignored) {}
+                    }
+                    String popZnStr = getPropertyStringSafe(resObj, "POPUST_ZNESEK");
+                    if (popZnStr != null && !popZnStr.trim().isEmpty()) {
+                        try { a.setPopustZnesek(new BigDecimal(popZnStr.replace(",", ".").trim())); } catch (Exception ignored) {}
+                    }
+                    String minVrStr = getPropertyStringSafe(resObj, "MIN_VREDNOST_RACUNA");
+                    if (minVrStr != null && !minVrStr.trim().isEmpty()) {
+                        try { a.setMinVrednostRacuna(new BigDecimal(minVrStr.replace(",", ".").trim())); } catch (Exception ignored) {}
+                    }
                     String succMsg = methodName + " uspeh za akcijaId=" + akcijaId + ": " + a.getNaziv();
                     Log.d(TAG, succMsg);
                     Globals.getInstance().vpisiKronologijoDebugL0(succMsg);
@@ -2646,7 +2681,31 @@ public class RosKasaSoapClient {
         AkcijaTp a = new AkcijaTp();
         String idStr = getPropertyStringSafe(soap, "AKCIJA_ID");
         if (idStr != null) {
-            try { a.setAkcijaId(Integer.parseInt(idStr)); } catch (Exception ignored) {}
+            try { a.setAkcijaId(Integer.parseInt(idStr.trim())); } catch (Exception ignored) {}
+        }
+        String tipAkcStr = getPropertyStringSafe(soap, "TIP_AKCIJE");
+        if (tipAkcStr != null) {
+            try { a.setTipAkcije(Integer.parseInt(tipAkcStr.trim())); } catch (Exception ignored) {}
+        }
+        String placIdStr = getPropertyStringSafe(soap, "PLACILO_ID");
+        if (placIdStr != null) {
+            try { a.setPlaciloId(Integer.parseInt(placIdStr.trim())); } catch (Exception ignored) {}
+        }
+        String partIdStr = getPropertyStringSafe(soap, "PARTNER_ID_ZAPLACILO");
+        if (partIdStr != null) {
+            try { a.setPartnerIdZaPlacilo(Integer.parseInt(partIdStr.trim())); } catch (Exception ignored) {}
+        }
+        String popProcStr = getPropertyStringSafe(soap, "POPUST_PROC");
+        if (popProcStr != null && !popProcStr.trim().isEmpty()) {
+            try { a.setPopustProc(new BigDecimal(popProcStr.replace(",", ".").trim())); } catch (Exception ignored) {}
+        }
+        String popZnStr = getPropertyStringSafe(soap, "POPUST_ZNESEK");
+        if (popZnStr != null && !popZnStr.trim().isEmpty()) {
+            try { a.setPopustZnesek(new BigDecimal(popZnStr.replace(",", ".").trim())); } catch (Exception ignored) {}
+        }
+        String minVrStr = getPropertyStringSafe(soap, "MIN_VREDNOST_RACUNA");
+        if (minVrStr != null && !minVrStr.trim().isEmpty()) {
+            try { a.setMinVrednostRacuna(new BigDecimal(minVrStr.replace(",", ".").trim())); } catch (Exception ignored) {}
         }
         String kuponId = getPropertyStringSafe(soap, "KUPON_ID");
         if (kuponId != null) a.setKuponId(kuponId.trim());
@@ -2663,6 +2722,357 @@ public class RosKasaSoapClient {
         String datumDo = getPropertyStringSafe(soap, "DATUM_DO");
         if (datumDo != null) a.setDatumDo(datumDo.trim());
         return a;
+    }
+
+    public static class AkcijaGetResult {
+        public final List<AkcijaTp> akcije = new ArrayList<>();
+        public String fault = "";
+        public String data1 = "";
+    }
+
+    public static class AkcijaArtikliResult {
+        public final List<AkcijaArtikelTp> artikli = new ArrayList<>();
+        public String fault = "";
+    }
+
+    /**
+     * Poišče veljavne kupone po KUPON_ID ali PRIJAVA_ID za izbrano stroškovno mesto in današnji datum.
+     * WSDL zaporedje v AkcijaGetRqTp: PRIJAVA_ID, KUPON_ID, STR_MESTO_ID, DATUM_OD, DATUM_DO, RACUN_ID.
+     */
+    public static AkcijaGetResult akcijaGetByKuponOrPrijava(String serverUrl, String token, String kuponId, int prijavaId, int strMestoId) {
+        String methodName = "akcijaGet";
+        String soapAction = NAMESPACE + "/" + methodName;
+        AkcijaGetResult res = new AkcijaGetResult();
+        String fullEndpoint = formatEndpoint(serverUrl);
+
+        try {
+            SoapObject request = new SoapObject(NAMESPACE, methodName);
+            SoapObject rq = new SoapObject(NAMESPACE, "AkcijaGetRqTp");
+
+            if (prijavaId > 0) {
+                rq.addProperty("PRIJAVA_ID", prijavaId);
+            } else if (kuponId != null && !kuponId.trim().isEmpty()) {
+                rq.addProperty("KUPON_ID", kuponId.trim());
+            }
+            if (strMestoId > 0) {
+                rq.addProperty("STR_MESTO_ID", strMestoId);
+            }
+            String todayIso = new SimpleDateFormat("yyyy-MM-dd'T'00:00:00", Locale.US).format(new Date());
+            rq.addProperty("DATUM_OD", todayIso);
+            rq.addProperty("DATUM_DO", todayIso);
+
+            request.addProperty("rq", rq);
+            request.addProperty("token", token != null ? token : "");
+
+            SoapSerializationEnvelope envelope = createEnvelope(request);
+            HttpTransportSE transport = new HttpTransportSE(fullEndpoint, TIMEOUT_MS);
+            String ctx = prijavaId > 0 ? ("PRIJAVA:" + prijavaId) : ("K:" + kuponId);
+            callSoapTransport(transport, soapAction, envelope, methodName, ctx);
+
+            if (envelope.bodyIn instanceof SoapFault) {
+                SoapFault fault = (SoapFault) envelope.bodyIn;
+                res.fault = fault.faultstring != null ? fault.faultstring : "SoapFault";
+                Globals.getInstance().vpisiOnNapakaKronologija("SOAP " + methodName + " " + ctx, "SoapFault: " + res.fault);
+                return res;
+            }
+
+            if (envelope.bodyIn instanceof SoapObject) {
+                SoapObject response = (SoapObject) envelope.bodyIn;
+                SoapObject resObj = null;
+                if (response.hasProperty("akcijaGetResult")) {
+                    Object o = response.getProperty("akcijaGetResult");
+                    if (o instanceof SoapObject) resObj = (SoapObject) o;
+                }
+                if (resObj != null) {
+                    String f = getPropertyStringSafe(resObj, "fault");
+                    if (f != null && !f.trim().isEmpty()) res.fault = f.trim();
+                    String d1 = getPropertyStringSafe(resObj, "data1");
+                    if (d1 != null) res.data1 = d1.trim();
+
+                    if (resObj.hasProperty("Akcije")) {
+                        Object o = resObj.getProperty("Akcije");
+                        if (o instanceof SoapObject) {
+                            SoapObject akcijeObj = (SoapObject) o;
+                            for (int i = 0; i < akcijeObj.getPropertyCount(); i++) {
+                                Object item = akcijeObj.getProperty(i);
+                                if (item instanceof SoapObject) {
+                                    AkcijaTp a = parseAkcijaTp((SoapObject) item);
+                                    if (a != null) res.akcije.add(a);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            res.fault = e.getMessage() != null ? e.getMessage() : "Napaka povezave";
+            Globals.getInstance().vpisiNapakoKronologija(methodName, e);
+        }
+        return res;
+    }
+
+    /**
+     * Pridobi seznam artiklov za akcijo (akcijaArtikli).
+     */
+    public static AkcijaArtikliResult akcijaArtikli(String serverUrl, String token, int akcijaId) {
+        String methodName = "akcijaArtikli";
+        String soapAction = NAMESPACE + "/" + methodName;
+        AkcijaArtikliResult res = new AkcijaArtikliResult();
+        if (akcijaId <= 0) return res;
+        String fullEndpoint = formatEndpoint(serverUrl);
+
+        try {
+            SoapObject request = new SoapObject(NAMESPACE, methodName);
+            SoapObject rq = new SoapObject(NAMESPACE, "AkcijaArtikliRqTp");
+            rq.addProperty("AKCIJA_ID", akcijaId);
+            request.addProperty("rq", rq);
+            request.addProperty("token", token != null ? token : "");
+
+            SoapSerializationEnvelope envelope = createEnvelope(request);
+            HttpTransportSE transport = new HttpTransportSE(fullEndpoint, TIMEOUT_MS);
+            callSoapTransport(transport, soapAction, envelope, methodName, "akcijaId=" + akcijaId);
+
+            if (envelope.bodyIn instanceof SoapFault) {
+                SoapFault fault = (SoapFault) envelope.bodyIn;
+                res.fault = fault.faultstring != null ? fault.faultstring : "SoapFault";
+                Globals.getInstance().vpisiOnNapakaKronologija("SOAP " + methodName + " akcijaId=" + akcijaId, "SoapFault: " + res.fault);
+                return res;
+            }
+
+            if (envelope.bodyIn instanceof SoapObject) {
+                SoapObject response = (SoapObject) envelope.bodyIn;
+                SoapObject resObj = null;
+                if (response.hasProperty("akcijaArtikliResult")) {
+                    Object o = response.getProperty("akcijaArtikliResult");
+                    if (o instanceof SoapObject) resObj = (SoapObject) o;
+                }
+                if (resObj != null) {
+                    String f = getPropertyStringSafe(resObj, "fault");
+                    if (f != null && !f.trim().isEmpty()) res.fault = f.trim();
+                    if (resObj.hasProperty("Artikli")) {
+                        Object o = resObj.getProperty("Artikli");
+                        if (o instanceof SoapObject) {
+                            SoapObject arr = (SoapObject) o;
+                            for (int i = 0; i < arr.getPropertyCount(); i++) {
+                                Object item = arr.getProperty(i);
+                                if (item instanceof SoapObject) {
+                                    AkcijaArtikelTp aa = parseAkcijaArtikelTp((SoapObject) item);
+                                    if (aa != null) res.artikli.add(aa);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            res.fault = e.getMessage() != null ? e.getMessage() : "Napaka povezave";
+            Globals.getInstance().vpisiNapakoKronologija(methodName + " akcijaId=" + akcijaId, e);
+        }
+        return res;
+    }
+
+    private static AkcijaArtikelTp parseAkcijaArtikelTp(SoapObject soap) {
+        if (soap == null) return null;
+        AkcijaArtikelTp aa = new AkcijaArtikelTp();
+        String n4 = getPropertyStringSafe(soap, "NIVO4_ID");
+        if (n4 != null) {
+            try { aa.setNivo4Id(Integer.parseInt(n4.trim())); } catch (Exception ignored) {}
+        }
+        String izb = getPropertyStringSafe(soap, "IZBIRA");
+        if (izb != null) {
+            try { aa.setIzbira(Integer.parseInt(izb.trim())); } catch (Exception ignored) {}
+        }
+        String ep = getPropertyStringSafe(soap, "ENOTA_PRODAJE");
+        if (ep != null && !ep.trim().isEmpty()) {
+            try { aa.setEnotaProdaje(new BigDecimal(ep.replace(",", ".").trim())); } catch (Exception ignored) {}
+        }
+        String kol = getPropertyStringSafe(soap, "KOLICINA");
+        if (kol != null && !kol.trim().isEmpty()) {
+            try { aa.setKolicina(new BigDecimal(kol.replace(",", ".").trim())); } catch (Exception ignored) {}
+        }
+        String cena = getPropertyStringSafe(soap, "CENA");
+        if (cena != null && !cena.trim().isEmpty()) {
+            try { aa.setCena(new BigDecimal(cena.replace(",", ".").trim())); } catch (Exception ignored) {}
+        }
+        return aa;
+    }
+
+    /**
+     * Označi kupon kot izkoriščen (akcijaKoristiKupon). Skladno z Delphi TdmGisOrder.KoristiKupon.
+     */
+    public static boolean akcijaKoristiKupon(String serverUrl, String token, String kuponId) {
+        String methodName = "akcijaKoristiKupon";
+        String soapAction = NAMESPACE + "/" + methodName;
+        if (kuponId == null || kuponId.trim().isEmpty()) return false;
+        String trimmed = kuponId.trim();
+        String fullEndpoint = formatEndpoint(serverUrl);
+
+        try {
+            SoapObject request = new SoapObject(NAMESPACE, methodName);
+            request.addProperty("kuponId", trimmed);
+            request.addProperty("token", token != null ? token : "");
+
+            SoapSerializationEnvelope envelope = createEnvelope(request);
+            HttpTransportSE transport = new HttpTransportSE(fullEndpoint, TIMEOUT_MS);
+            callSoapTransport(transport, soapAction, envelope, methodName, "K:" + trimmed);
+
+            if (envelope.bodyIn instanceof SoapFault) {
+                SoapFault fault = (SoapFault) envelope.bodyIn;
+                Globals.getInstance().vpisiOnNapakaKronologija("SOAP " + methodName + " K:" + trimmed, "SoapFault: " + fault.faultstring);
+                return false;
+            }
+
+            if (envelope.bodyIn instanceof SoapObject) {
+                SoapObject response = (SoapObject) envelope.bodyIn;
+                SoapObject resObj = null;
+                if (response.hasProperty("akcijaKoristiKuponResult")) {
+                    Object o = response.getProperty("akcijaKoristiKuponResult");
+                    if (o instanceof SoapObject) resObj = (SoapObject) o;
+                }
+                if (resObj != null) {
+                    String fault = getPropertyStringSafe(resObj, "fault");
+                    String data1 = getPropertyStringSafe(resObj, "data1");
+                    if (fault == null || fault.trim().isEmpty()) {
+                        Globals.getInstance().vpisiKronologijoDebugL0("AKCIJA KoristiKupon K:" + trimmed + " update zapisov:" + (data1 != null ? data1 : ""));
+                        return true;
+                    } else {
+                        Globals.getInstance().vpisiKronologijoDebugL1("Napaka AKCIJA KoristiKupon K:" + trimmed + " Fault:" + fault);
+                        return false;
+                    }
+                }
+            }
+        } catch (Exception e) {
+            Globals.getInstance().vpisiNapakoKronologija(methodName + " K:" + trimmed, e);
+        }
+        return false;
+    }
+
+    /**
+     * Stornira / sprosti kupone vezane na račun (akcijaStornoKupon). Skladno z Delphi TdmGisOrder.StornoKupona.
+     */
+    public static boolean akcijaStornoKupon(String serverUrl, String token, int racunId) {
+        String methodName = "akcijaStornoKupon";
+        String soapAction = NAMESPACE + "/" + methodName;
+        if (racunId <= 0) return false;
+        String fullEndpoint = formatEndpoint(serverUrl);
+
+        try {
+            SoapObject request = new SoapObject(NAMESPACE, methodName);
+            request.addProperty("racunId", racunId);
+            request.addProperty("token", token != null ? token : "");
+
+            SoapSerializationEnvelope envelope = createEnvelope(request);
+            HttpTransportSE transport = new HttpTransportSE(fullEndpoint, TIMEOUT_MS);
+            callSoapTransport(transport, soapAction, envelope, methodName, "R:" + racunId);
+
+            if (envelope.bodyIn instanceof SoapFault) {
+                SoapFault fault = (SoapFault) envelope.bodyIn;
+                Globals.getInstance().vpisiOnNapakaKronologija("SOAP " + methodName + " R:" + racunId, "SoapFault: " + fault.faultstring);
+                return false;
+            }
+
+            if (envelope.bodyIn instanceof SoapObject) {
+                SoapObject response = (SoapObject) envelope.bodyIn;
+                SoapObject resObj = null;
+                if (response.hasProperty("akcijaStornoKuponResult")) {
+                    Object o = response.getProperty("akcijaStornoKuponResult");
+                    if (o instanceof SoapObject) resObj = (SoapObject) o;
+                }
+                if (resObj != null) {
+                    String fault = getPropertyStringSafe(resObj, "fault");
+                    String fStr = fault != null ? fault.trim() : "";
+                    Globals.getInstance().vpisiKronologijoDebugL0("AKCIJA STORNO KUPONA ZA R:" + racunId + (fStr.isEmpty() ? "" : (" " + fStr)));
+                    return fStr.isEmpty();
+                }
+            }
+        } catch (Exception e) {
+            Globals.getInstance().vpisiNapakoKronologija(methodName + " R:" + racunId, e);
+        }
+        return false;
+    }
+
+    /**
+     * Razveljavi avtomatsko izdane kupone (TIP_AKCIJE=5/99) ob stornu računa, tako da vsak izdan kupon označi kot koriščen.
+     * Skladno z Delphi TdmGisOrder.StornoAkcijaAvtomatKupon.
+     */
+    public static void stornoAkcijaAvtomatKupon(String serverUrl, String token, int racunId) {
+        if (racunId <= 0) return;
+        List<AkcijaTp> izdaniKuponi = akcijaGet(serverUrl, token, racunId);
+        if (izdaniKuponi != null) {
+            for (AkcijaTp k : izdaniKuponi) {
+                if (k != null && !k.getKuponId().isEmpty()) {
+                    akcijaKoristiKupon(serverUrl, token, k.getKuponId());
+                }
+            }
+        }
+    }
+
+    /**
+     * Strežniški obračun lojalnostnega akcijskega popusta (TIP_AKCIJE=2) prek akcijaSetLojalnost.
+     * WSDL zaporedje v AkcijaSetLojalnostRqTp: AKCIJA_ID, RACUN_ID, VERZIJA, VrniRacun.
+     */
+    public static GetRacunRsTp akcijaSetLojalnost(String serverUrl, String token, int akcijaId, int racunId, int verzija, boolean vrniRacun) {
+        String methodName = "akcijaSetLojalnost";
+        String soapAction = NAMESPACE + "/" + methodName;
+        GetRacunRsTp out = new GetRacunRsTp();
+        String fullEndpoint = formatEndpoint(serverUrl);
+
+        try {
+            SoapObject request = new SoapObject(NAMESPACE, methodName);
+            SoapObject rq = new SoapObject(NAMESPACE, "AkcijaSetLojalnostRqTp");
+            rq.addProperty("AKCIJA_ID", akcijaId);
+            rq.addProperty("RACUN_ID", racunId);
+            rq.addProperty("VERZIJA", verzija);
+            rq.addProperty("VrniRacun", vrniRacun);
+            request.addProperty("rq", rq);
+            request.addProperty("token", token != null ? token : "");
+
+            SoapSerializationEnvelope envelope = createEnvelope(request);
+            HttpTransportSE transport = new HttpTransportSE(fullEndpoint, TIMEOUT_MS);
+            callSoapTransport(transport, soapAction, envelope, methodName, "R:" + racunId);
+
+            if (envelope.bodyIn instanceof SoapFault) {
+                SoapFault fault = (SoapFault) envelope.bodyIn;
+                out.setFault(fault.faultstring != null ? fault.faultstring : "SoapFault");
+                Globals.getInstance().vpisiOnNapakaKronologija("SOAP " + methodName + " R:" + racunId, "SoapFault: " + out.getFault());
+                return out;
+            }
+
+            if (envelope.bodyIn instanceof SoapObject) {
+                SoapObject response = (SoapObject) envelope.bodyIn;
+                SoapObject resObj = null;
+                if (response.hasProperty("akcijaSetLojalnostResult")) {
+                    Object o = response.getProperty("akcijaSetLojalnostResult");
+                    if (o instanceof SoapObject) resObj = (SoapObject) o;
+                }
+                if (resObj != null) {
+                    String topFault = getPropertyStringSafe(resObj, "fault");
+                    if (topFault != null && !topFault.trim().isEmpty()) {
+                        out.setFault(topFault.trim());
+                    }
+                    if (resObj.hasProperty("Racun")) {
+                        Object racWrapperObj = resObj.getProperty("Racun");
+                        if (racWrapperObj instanceof SoapObject) {
+                            SoapObject racWrapper = (SoapObject) racWrapperObj;
+                            String innerFault = getPropertyStringSafe(racWrapper, "fault");
+                            if (innerFault != null && !innerFault.trim().isEmpty() && out.getFault().isEmpty()) {
+                                out.setFault(innerFault.trim());
+                            }
+                            if (racWrapper.hasProperty("RACGLAVA")) {
+                                Object rgObj = racWrapper.getProperty("RACGLAVA");
+                                if (rgObj instanceof SoapObject) {
+                                    out.setRacGlava(parseRacunTp((SoapObject) rgObj));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            out.setFault(e.getMessage() != null ? e.getMessage() : "Napaka povezave");
+            Globals.getInstance().vpisiNapakoKronologija(methodName + " R:" + racunId, e);
+        }
+        return out;
     }
 
     public static void insertIzpisan(String serverUrl, String token, IzpisanTp izpisan) throws Exception {
@@ -4187,8 +4597,18 @@ public class RosKasaSoapClient {
         if (racun.getAkcijaId() != null && racun.getAkcijaId() != 0) {
             soap.addProperty("AKCIJA_ID", racun.getAkcijaId());
         }
-        if (racun.getOpomba() != null && !racun.getOpomba().isEmpty()) {
-            soap.addProperty("OPOMBA", racun.getOpomba());
+        if (racun.getTipAkcije() != null && racun.getTipAkcije() != 0) {
+            soap.addProperty("TIP_AKCIJE", racun.getTipAkcije());
+        }
+        if (racun.getKuponId() != null && !racun.getKuponId().isEmpty()) {
+            soap.addProperty("KUPON_ID", racun.getKuponId());
+        }
+        boolean hasOpombaNow = racun.getOpomba() != null && !racun.getOpomba().isEmpty();
+        boolean hadOpombaOrig = racun.getOriginalObject() != null
+                && racun.getOriginalObject().getOpomba() != null
+                && !racun.getOriginalObject().getOpomba().isEmpty();
+        if (hasOpombaNow || hadOpombaOrig) {
+            soap.addProperty("OPOMBA", racun.getOpomba() != null ? racun.getOpomba() : "");
         }
         if (racun.getPartnerId() != null && racun.getPartnerId() > 0) {
             soap.addProperty("PARTNER_ID", racun.getPartnerId());
@@ -4340,7 +4760,12 @@ public class RosKasaSoapClient {
     private static SoapObject buildSoapPlaciloTp(PlaciloTp pl, int parentRacunId, int defaultPlId, int depth) {
         SoapObject soap = new SoapObject(NAMESPACE, "PlaciloTp");
 
-        // 0. A_VRSTA_STROSKA: Worldline SixTap WPI_SESSION_ID (GUID)
+        // 0a. AKCIJA_ID (1. polje v WSDL PlaciloTp)
+        if (pl.getAkcijaId() != null && pl.getAkcijaId() != 0) {
+            soap.addProperty("AKCIJA_ID", pl.getAkcijaId());
+        }
+
+        // 0b. A_VRSTA_STROSKA: Worldline SixTap WPI_SESSION_ID (GUID)
         if (pl.getWpiSessionId() != null && !pl.getWpiSessionId().trim().isEmpty()) {
             soap.addProperty("A_VRSTA_STROSKA", pl.getWpiSessionId().trim());
         }
@@ -4378,6 +4803,11 @@ public class RosKasaSoapClient {
         // 4. KUPEC_ID
         int kupecId = pl.getKupecId() != null ? pl.getKupecId() : 0;
         soap.addProperty("KUPEC_ID", kupecId);
+
+        // 4b. KUPON_ID (v WSDL neposredno za KUPEC_ID in pred M_REF)
+        if (pl.getKuponId() != null && !pl.getKuponId().trim().isEmpty()) {
+            soap.addProperty("KUPON_ID", pl.getKuponId().trim());
+        }
 
         // M_REF (v WSDL je M_REF pred NASLOV_PARTNER, NAZIV_PARTNER, PARTNER_ID)
         if (pl.getMRef() != null && !pl.getMRef().trim().isEmpty()) {
@@ -4629,6 +5059,16 @@ public class RosKasaSoapClient {
         String akcijaIdStr = getPropertyStringSafe(soap, "AKCIJA_ID");
         if (akcijaIdStr != null) {
             try { racun.setAkcijaId(Integer.parseInt(akcijaIdStr)); } catch (Exception ignored) {}
+        }
+
+        String tipAkcijeStr = getPropertyStringSafe(soap, "TIP_AKCIJE");
+        if (tipAkcijeStr != null) {
+            try { racun.setTipAkcije(Integer.parseInt(tipAkcijeStr)); } catch (Exception ignored) {}
+        }
+
+        String kuponIdGlavaStr = getPropertyStringSafe(soap, "KUPON_ID");
+        if (kuponIdGlavaStr != null) {
+            racun.setKuponId(kuponIdGlavaStr.trim());
         }
 
         Object origObj = getPropertyObjSafe(soap, "__OriginalObject");
@@ -4986,6 +5426,16 @@ public class RosKasaSoapClient {
         String kupecStr = getPropertyStringSafe(soap, "KUPEC_ID");
         if (kupecStr != null) {
             try { pl.setKupecId(Integer.parseInt(kupecStr)); } catch (Exception ignored) {}
+        }
+
+        String plAkcijaStr = getPropertyStringSafe(soap, "AKCIJA_ID");
+        if (plAkcijaStr != null) {
+            try { pl.setAkcijaId(Integer.parseInt(plAkcijaStr)); } catch (Exception ignored) {}
+        }
+
+        String plKuponStr = getPropertyStringSafe(soap, "KUPON_ID");
+        if (plKuponStr != null) {
+            pl.setKuponId(plKuponStr.trim());
         }
 
         String stNarocStr = getPropertyStringSafe(soap, "ST_NAROCILNICE");

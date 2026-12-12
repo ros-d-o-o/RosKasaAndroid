@@ -220,9 +220,15 @@ public class MainActivity extends AppCompatActivity {
         void onSixTapResult(int resultCode, android.content.Intent data);
     }
 
+    public interface QrScanResultListener {
+        void onQrScanned(String scannedCode);
+    }
+
     private androidx.activity.result.ActivityResultLauncher<android.content.Intent> paytenLauncher;
     private androidx.activity.result.ActivityResultLauncher<android.content.Intent> sixTapLauncher;
+    private androidx.activity.result.ActivityResultLauncher<com.journeyapps.barcodescanner.ScanOptions> qrScannerLauncher;
     private PaymentResultListener paymentResultListener;
+    private QrScanResultListener qrScanResultListener;
 
     private void initPaymentLaunchers() {
         paytenLauncher = registerForActivityResult(
@@ -257,6 +263,38 @@ public class MainActivity extends AppCompatActivity {
                     }
                 }
         );
+
+        qrScannerLauncher = registerForActivityResult(
+                new com.journeyapps.barcodescanner.ScanContract(),
+                result -> {
+                    QrScanResultListener l = qrScanResultListener;
+                    qrScanResultListener = null;
+                    if (result != null && result.getContents() != null && !result.getContents().trim().isEmpty()) {
+                        String code = result.getContents().trim();
+                        Globals.getInstance().vpisiKronologijoDebugL1("AKCIJA QR SCAN: " + code);
+                        if (l != null) {
+                            l.onQrScanned(code);
+                        }
+                    }
+                }
+        );
+    }
+
+    public void launchQrScanner(QrScanResultListener listener) {
+        this.qrScanResultListener = listener;
+        if (qrScannerLauncher == null) {
+            Toast.makeText(this, "Skener QR kod ni inicializiran.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            com.journeyapps.barcodescanner.ScanOptions options = new com.journeyapps.barcodescanner.ScanOptions();
+            options.setPrompt("Usmerite kamero v QR ali črtno kodo kupona");
+            options.setBeepEnabled(true);
+            options.setOrientationLocked(false);
+            qrScannerLauncher.launch(options);
+        } catch (Exception e) {
+            Toast.makeText(this, "Napaka pri zagonu kamere za QR: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
     }
 
     public void launchPayten(android.content.Intent intent, PaymentResultListener listener) {

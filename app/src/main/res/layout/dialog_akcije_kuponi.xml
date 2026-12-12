@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="#1E272C"
+    android:padding="14dp">
+
+    <TextView
+        android:id="@+id/tvAkcijaTitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="KUPONI IN AKCIJE"
+        android:textColor="#FFFFFF"
+        android:textSize="18sp"
+        android:textStyle="bold"
+        android:gravity="center" />
+
+    <TextView
+        android:id="@+id/tvAkcijaSubtitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Vnesite ali skenirajte številko kupona oz. izberite gosta hotela"
+        android:textColor="#80CBC4"
+        android:textSize="13sp"
+        android:gravity="center"
+        android:layout_marginTop="2dp"
+        android:layout_marginBottom="10dp" />
+
+    <!-- Vnosna vrstica: Številka kupona + QR + Preveri -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layout_marginBottom="8dp">
+
+        <EditText
+            android:id="@+id/etStKupona"
+            android:layout_width="0dp"
+            android:layout_height="46dp"
+            android:layout_weight="1"
+            android:background="#263238"
+            android:hint="Številka kupona..."
+            android:textColor="#FFFFFF"
+            android:textColorHint="#78909C"
+            android:textSize="15sp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:singleLine="true"
+            android:imeOptions="actionSearch"
+            android:inputType="textNoSuggestions" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnQrScan"
+            style="@style/PosButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="46dp"
+            android:minWidth="64dp"
+            android:layout_marginStart="6dp"
+            android:backgroundTint="#00897B"
+            android:text="QR"
+            android:textColor="#FFFFFF" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnGetKupon"
+            style="@style/PosButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="46dp"
+            android:layout_marginStart="6dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:backgroundTint="@color/pos_accent_blue"
+            android:text="Preveri"
+            android:textColor="#FFFFFF" />
+    </LinearLayout>
+
+    <!-- Druga akcijska vrstica: Gost hotela + Seznam (za tip 1/4) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginBottom="8dp">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnGostHotela"
+            style="@style/PosButtonStyle"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_weight="1"
+            android:backgroundTint="#37474F"
+            android:text="Gost hotela"
+            android:textColor="#FFFFFF" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnSeznamMode"
+            style="@style/PosButtonStyle"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_weight="1"
+            android:layout_marginStart="8dp"
+            android:backgroundTint="#455A64"
+            android:text="Seznam kuponov"
+            android:textColor="#FFFFFF"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- Info o aktivnem kuponu / akciji -->
+    <TextView
+        android:id="@+id/tvSelectedKuponInfo"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#263238"
+        android:padding="8dp"
+        android:text="Ni izbranega kupona."
+        android:textColor="#FFE082"
+        android:textSize="13.5sp"
+        android:textStyle="bold"
+        android:layout_marginBottom="6dp" />
+
+    <ProgressBar
+        android:id="@+id/pbAkcijaLoading"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:indeterminate="true"
+        android:visibility="gone"
+        android:layout_marginBottom="6dp" />
+
+    <!-- Glavni seznam: kuponi gosta ALI artikli akcije (tip 1/4) -->
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/rvAkcijaMain"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="#161D21"
+        android:padding="4dp" />
+
+    <!-- Spodnji seznam za serijsko dodajanje več kuponov (tip 1/4) -->
+    <TextView
+        android:id="@+id/tvBatchHeader"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Čakalni seznam kuponov za serijsko kreiranje računov:"
+        android:textColor="#B0BEC5"
+        android:textSize="12sp"
+        android:layout_marginTop="6dp"
+        android:visibility="gone" />
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/rvAkcijaBatch"
+        android:layout_width="match_parent"
+        android:layout_height="120dp"
+        android:background="#161D21"
+        android:padding="4dp"
+        android:layout_marginTop="2dp"
+        android:visibility="gone" />
+
+    <!-- Spodnja vrstica: Prekliči / Potrdi -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginTop="10dp">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnAkcijaCancel"
+            style="@style/PosButtonStyle"
+            android:layout_width="0dp"
+            android:layout_height="50dp"
+            android:layout_weight="1"
+            android:backgroundTint="@color/pos_accent_red"
+            android:text="Prekliči"
+            android:textColor="#FFFFFF" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnAkcijaOk"
+            style="@style/PosButtonStyle"
+            android:layout_width="0dp"
+            android:layout_height="50dp"
+            android:layout_weight="1"
+            android:layout_marginStart="10dp"
+            android:backgroundTint="@color/pos_accent_green"
+            android:text="OK"
+            android:textColor="#FFFFFF" />
+    </LinearLayout>
+
+</LinearLayout>

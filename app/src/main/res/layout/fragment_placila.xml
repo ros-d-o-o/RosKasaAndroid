@@ -165,12 +165,17 @@
             android:text="Popust"
             android:textColor="#FFFFFF" />
 
-        <View
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnPopustAkcija"
+            style="@style/PosButtonStyle"
             android:layout_width="0dp"
             android:layout_height="50dp"
-            android:layout_margin="1dp"
             android:layout_columnWeight="1"
-            android:layout_gravity="fill" />
+            android:layout_gravity="fill"
+            android:backgroundTint="#6A1B9A"
+            android:text="Kupon za\npopust"
+            android:textColor="#FFFFFF"
+            android:visibility="invisible" />
 
         <View
             android:layout_width="0dp"

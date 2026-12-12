@@ -42,6 +42,14 @@ public class HotelSobeDialog {
     }
 
     public static void show(Context context, BigDecimal zaplacilo, OnHotelSobaSelectedListener listener) {
+        showInternal(context, zaplacilo, false, listener);
+    }
+
+    public static void showForAkcijaKuponi(Context context, OnHotelSobaSelectedListener listener) {
+        showInternal(context, null, true, listener);
+    }
+
+    private static void showInternal(Context context, BigDecimal zaplacilo, boolean forAkcijaKuponi, OnHotelSobaSelectedListener listener) {
         Dialog dialog = new Dialog(context, R.style.DialogFullScreen);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setContentView(R.layout.dialog_hotel_sobe);
@@ -54,7 +62,9 @@ public class HotelSobeDialog {
         UiInsetHelper.applySafePadding(dialog);
 
         TextView tvZnesek = dialog.findViewById(R.id.tvHotelZnesekSubtitle);
-        if (zaplacilo != null) {
+        if (forAkcijaKuponi) {
+            tvZnesek.setText("Izbira gosta hotela za pregled kuponov in akcij");
+        } else if (zaplacilo != null) {
             tvZnesek.setText(String.format(Locale.getDefault(), "Znesek bremenitve: %.2f €", zaplacilo));
         }
 
@@ -74,23 +84,24 @@ public class HotelSobeDialog {
             btnSearchDest.setVisibility(View.VISIBLE);
         }
 
+        if (forAkcijaKuponi) {
+            if (btnSkupine != null) btnSkupine.setVisibility(View.GONE);
+            if (btnObroki != null) btnObroki.setVisibility(View.GONE);
+        }
+
         List<KartprijTp> sobeList = new ArrayList<>();
         final KartprijTp[] selectedItem = {null};
 
         SobeAdapter adapter = new SobeAdapter(sobeList, item -> {
-            if (item.isBlokadaHK()) {
+            if (!forAkcijaKuponi && item.isBlokadaHK()) {
                 Toast.makeText(context, "Soba / gost ima blokado hotel kredit (Blokada HK)!", Toast.LENGTH_SHORT).show();
                 selectedItem[0] = null;
                 btnPotrdi.setEnabled(false);
+                btnPotrdi.setText("Potrdi");
             } else {
                 selectedItem[0] = item;
                 btnPotrdi.setEnabled(true);
-                if (item.getHisCenikAi() > 0) {
-                    btnPotrdi.setText("Potrdi (Skupina: " + item.getImeGosta() + ")");
-                } else {
-                    String guest = (item.getImeGosta() != null && !item.getImeGosta().isEmpty()) ? (" - " + item.getImeGosta()) : "";
-                    btnPotrdi.setText("Potrdi (Soba " + item.getProstorId() + guest + ")");
-                }
+                btnPotrdi.setText("Potrdi");
             }
         });
 
@@ -127,7 +138,7 @@ public class HotelSobeDialog {
                             globals.getTekocaOsebaId(), globals.getTocilnicaId());
 
                     List<KartprijTp> results = RosKasaSoapClient.getKartprij(
-                            serverUrl, token, query, obratId, destinacijaId, hisObrati, false
+                            serverUrl, token, query, obratId, destinacijaId, hisObrati, false, forAkcijaKuponi
                     );
 
                     globals.vpisiKronologijoDebugL1(serverUrl, token, prefs.getMobileId(),
@@ -188,7 +199,7 @@ public class HotelSobeDialog {
                     String hisObrati = globals.getHisObrati();
 
                     List<KartprijTp> results = RosKasaSoapClient.getKartprij(
-                            serverUrl, token, query, obratId, destinacijaId, hisObrati, true
+                            serverUrl, token, query, obratId, destinacijaId, hisObrati, true, forAkcijaKuponi
                     );
 
                     globals.vpisiKronologijoDebugL1(serverUrl, token, prefs.getMobileId(),
@@ -377,14 +388,20 @@ public class HotelSobeDialog {
 
         btnPotrdi.setOnClickListener(v -> {
             if (selectedItem[0] != null) {
-                if (selectedItem[0].isBlokadaHK()) {
+                if (!forAkcijaKuponi && selectedItem[0].isBlokadaHK()) {
                     Toast.makeText(context, "Izbrana soba ima blokado hotel kredit!", Toast.LENGTH_SHORT).show();
                     return;
                 }
                 int racId = (globals.getCurrentRacun() != null) ? globals.getCurrentRacun().getRacunId() : 0;
-                globals.vpisiKronologijoDebugL1(prefs.getServerUrl(), prefs.getToken(), prefs.getMobileId(),
-                        "Hotel kredit izbira sobe: Soba " + selectedItem[0].getProstorId() + " prijava: " + selectedItem[0].getPrijavaId() + " gost: " + selectedItem[0].getImeGosta() + (racId > 0 ? " R:" + racId : ""),
-                        globals.getTekocaOsebaId(), globals.getTocilnicaId());
+                if (forAkcijaKuponi) {
+                    globals.vpisiKronologijoDebugL0("Hotel kredit btnOk AkcijaKuponi=True R:" + racId
+                            + " izbranaskupinaAI: " + selectedItem[0].getHisCenikAi()
+                            + " izbranaprijava: " + selectedItem[0].getPrijavaId());
+                } else {
+                    globals.vpisiKronologijoDebugL1(prefs.getServerUrl(), prefs.getToken(), prefs.getMobileId(),
+                            "Hotel kredit izbira sobe: Soba " + selectedItem[0].getProstorId() + " prijava: " + selectedItem[0].getPrijavaId() + " gost: " + selectedItem[0].getImeGosta() + (racId > 0 ? " R:" + racId : ""),
+                            globals.getTekocaOsebaId(), globals.getTocilnicaId());
+                }
 
                 dialog.dismiss();
                 if (listener != null) {

@@ -43,6 +43,8 @@ public class RacunTp {
     private String lokator = "";
     private Integer partnerId;
     private Integer akcijaId;
+    private Integer tipAkcije;
+    private String kuponId = "";
     private String bkartaId = "";
 
     private List<PozicijaTp> racPozic = new ArrayList<>();
@@ -99,6 +101,8 @@ public class RacunTp {
         copy.lokator = this.lokator;
         copy.partnerId = this.partnerId;
         copy.akcijaId = this.akcijaId;
+        copy.tipAkcije = this.tipAkcije;
+        copy.kuponId = this.kuponId;
         copy.bkartaId = this.bkartaId;
 
         if (this.originalObject != null) {
@@ -339,6 +343,27 @@ public class RacunTp {
 
     public Integer getAkcijaId() { return akcijaId; }
     public void setAkcijaId(Integer akcijaId) { this.akcijaId = akcijaId; }
+
+    public Integer getTipAkcije() { return tipAkcije; }
+    public void setTipAkcije(Integer tipAkcije) { this.tipAkcije = tipAkcije; }
+
+    public String getKuponId() { return kuponId != null ? kuponId : ""; }
+    public void setKuponId(String kuponId) { this.kuponId = kuponId != null ? kuponId : ""; }
+
+    public boolean hasActiveAkcijaOrKupon() {
+        if (akcijaId != null && akcijaId != 0) return true;
+        if (tipAkcije != null && tipAkcije != 0) return true;
+        if (kuponId != null && !kuponId.trim().isEmpty()) return true;
+        if (racPlaci != null) {
+            for (PlaciloTp pl : racPlaci) {
+                if (pl != null && !pl.isRowDeleted()) {
+                    if (pl.getAkcijaId() != null && pl.getAkcijaId() != 0) return true;
+                    if (pl.getKuponId() != null && !pl.getKuponId().trim().isEmpty()) return true;
+                }
+            }
+        }
+        return false;
+    }
 
     public String getBkartaId() { return bkartaId; }
     public void setBkartaId(String bkartaId) { this.bkartaId = bkartaId != null ? bkartaId : ""; }

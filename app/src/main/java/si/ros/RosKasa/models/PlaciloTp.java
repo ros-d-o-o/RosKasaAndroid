@@ -21,6 +21,7 @@ public class PlaciloTp {
     private String naslovPartner = "";
     private String bonId = "";
     private String kuponId = "";
+    private Integer akcijaId;
     private BigDecimal napitnina = BigDecimal.ZERO;
     private BigDecimal status = BigDecimal.ZERO;
     private Integer gostPrijavaId;
@@ -68,6 +69,7 @@ public class PlaciloTp {
         copy.naslovPartner = this.naslovPartner;
         copy.bonId = this.bonId;
         copy.kuponId = this.kuponId;
+        copy.akcijaId = this.akcijaId;
         copy.napitnina = this.napitnina;
         copy.status = this.status;
         copy.gostPrijavaId = this.gostPrijavaId;
@@ -125,8 +127,11 @@ public class PlaciloTp {
     public String getBonId() { return bonId; }
     public void setBonId(String bonId) { this.bonId = bonId != null ? bonId : ""; }
 
-    public String getKuponId() { return kuponId; }
+    public String getKuponId() { return kuponId != null ? kuponId : ""; }
     public void setKuponId(String kuponId) { this.kuponId = kuponId != null ? kuponId : ""; }
+
+    public Integer getAkcijaId() { return akcijaId; }
+    public void setAkcijaId(Integer akcijaId) { this.akcijaId = akcijaId; }
 
     public BigDecimal getNapitnina() { return napitnina; }
     public void setNapitnina(BigDecimal napitnina) { this.napitnina = napitnina != null ? napitnina : BigDecimal.ZERO; }

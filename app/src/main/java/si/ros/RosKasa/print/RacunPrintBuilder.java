@@ -502,7 +502,13 @@ public class RacunPrintBuilder {
         if (racun.getRacPlaci() != null && !racun.getRacPlaci().isEmpty()) {
             for (PlaciloTp pl : racun.getRacPlaci()) {
                 if (pl == null || pl.isRowDeleted()) continue;
-                if (pl.getPlaciloId() == 99) continue; // POPUST 99 ni plačilo, ampak popust (Delphi If dmgisorder.tblRacPlaciPLACILO_ID.AsInteger<>99)!
+                if (pl.getPlaciloId() == 99) {
+                    // POPUST 99 ni plačilo, ampak če gre za akcijski kupon (TIP_AKCIJE=3), izpišemo številko kupona (PrintAll.pas:1364)
+                    if (!pl.getKuponId().isEmpty()) {
+                        writeLine(preview, printStream, "Kupon: " + pl.getKuponId(), false, false, globals);
+                    }
+                    continue;
+                }
 
                 String plNaziv = "GOTOVINA";
                 NacPlacTp np = globals.getPlaciloById(pl.getPlaciloId());
@@ -521,6 +527,9 @@ public class RacunPrintBuilder {
                 }
                 writeLine(preview, printStream, formatKeyValue(plNaziv, formatCurrency(plZn), width), false, false, globals);
                 hasPrintedPayment = true;
+                if (!pl.getKuponId().isEmpty()) {
+                    writeLine(preview, printStream, "Kupon: " + pl.getKuponId(), false, false, globals);
+                }
 
                 // Gost hotela / soba / skupina
                 if ((pl.getGostPrijavaId() != null && pl.getGostPrijavaId() > 0) || (pl.getHisCenikAi() != null && pl.getHisCenikAi() > 0)) {
@@ -629,6 +638,16 @@ public class RacunPrintBuilder {
             writeBlankLine(preview, printStream);
             writeLine(preview, printStream, "Opomba:", false, false, globals);
             writeWrappedLine(preview, printStream, racun.getOpomba().trim(), width, globals);
+        }
+
+        // Izpis podatkov o akciji in kuponu na glavi računa (Delphi PrintAll.pas:866)
+        if (globals.isAkcije() && racun.getAkcijaId() != null && racun.getAkcijaId() != 0
+                && (racun.getTipAkcije() == null || (racun.getTipAkcije() != 99 && racun.getTipAkcije() != 5))) {
+            writeBlankLine(preview, printStream);
+            writeLine(preview, printStream, "Akcija ID: " + racun.getAkcijaId(), false, false, globals);
+            if (!racun.getKuponId().isEmpty()) {
+                writeLine(preview, printStream, "Kupon: " + racun.getKuponId(), false, false, globals);
+            }
         }
 
         writeBlankLine(preview, printStream);
