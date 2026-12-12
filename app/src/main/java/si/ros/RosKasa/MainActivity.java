@@ -228,8 +228,17 @@ public class MainActivity extends AppCompatActivity {
         paytenLauncher = registerForActivityResult(
                 new androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
                 result -> {
+                    int rc = result.getResultCode();
+                    android.content.Intent resData = result.getData();
+                    Globals.getInstance().vpisiKronologijoDebugL1("PAYTEN LAUNCHER RESULT R:" + Globals.getInstance().getZadnjiPayTenARacunId()
+                            + " resultCode:" + rc + " hasData:" + (resData != null));
                     if (paymentResultListener != null) {
-                        paymentResultListener.onPaytenResult(result.getResultCode(), result.getData());
+                        paymentResultListener.onPaytenResult(rc, resData);
+                    } else {
+                        Globals.getInstance().vpisiKronologijo("PAYTEN RESULT SIROTA (listener=null) R:"
+                                + Globals.getInstance().getZadnjiPayTenARacunId()
+                                + " resultCode:" + rc + " hasData:" + (resData != null)
+                                + (resData != null ? (" Extras:" + si.ros.RosKasa.payment.PaytenPaymentService.summarizeIntentExtras(resData)) : ""));
                     }
                 }
         );
@@ -237,10 +246,14 @@ public class MainActivity extends AppCompatActivity {
         sixTapLauncher = registerForActivityResult(
                 new androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
                 result -> {
+                    int rc = result.getResultCode();
+                    android.content.Intent resData = result.getData();
+                    Globals.getInstance().vpisiKronologijoDebugL1("SIXTAP LAUNCHER RESULT R:" + Globals.getInstance().getZadnjiSixRacunId()
+                            + " resultCode:" + rc + " hasData:" + (resData != null) + " hasListener:" + (paymentResultListener != null));
                     if (paymentResultListener != null) {
-                        paymentResultListener.onSixTapResult(result.getResultCode(), result.getData());
+                        paymentResultListener.onSixTapResult(rc, resData);
                     } else {
-                        handleStartupSixTapResult(result.getResultCode(), result.getData());
+                        handleStartupSixTapResult(rc, resData);
                     }
                 }
         );
@@ -248,38 +261,56 @@ public class MainActivity extends AppCompatActivity {
 
     public void launchPayten(android.content.Intent intent, PaymentResultListener listener) {
         this.paymentResultListener = listener;
+        int racunId = Globals.getInstance().getZadnjiPayTenARacunId();
         if (paytenLauncher != null) {
             try {
                 paytenLauncher.launch(intent);
             } catch (android.content.ActivityNotFoundException anfe) {
+                String comp = (intent != null && intent.getComponent() != null) ? intent.getComponent().flattenToShortString() : "null";
+                Globals.getInstance().vpisiKronologijo("PAYTEN LAUNCH NAPAKA R:" + racunId + " ActivityNotFoundException Comp:" + comp);
                 Toast.makeText(this, "Aplikacija PayTen POS ni nameščena na napravi!", Toast.LENGTH_LONG).show();
                 if (paymentResultListener != null) {
                     paymentResultListener.onPaytenResult(RESULT_CANCELED, null);
                 }
             } catch (Exception e) {
+                Globals.getInstance().vpisiKronologijo("PAYTEN LAUNCH NAPAKA R:" + racunId + " " + e.getClass().getSimpleName() + ": " + e.getMessage());
                 Toast.makeText(this, "Napaka pri zagonu PayTen POS: " + e.getMessage(), Toast.LENGTH_LONG).show();
                 if (paymentResultListener != null) {
                     paymentResultListener.onPaytenResult(RESULT_CANCELED, null);
                 }
+            }
+        } else {
+            Globals.getInstance().vpisiKronologijo("PAYTEN LAUNCH NAPAKA R:" + racunId + " paytenLauncher=null");
+            if (paymentResultListener != null) {
+                paymentResultListener.onPaytenResult(RESULT_CANCELED, null);
             }
         }
     }
 
     public void launchSixTap(android.content.Intent intent, PaymentResultListener listener) {
         this.paymentResultListener = listener;
+        int racunId = Globals.getInstance().getZadnjiSixRacunId();
         if (sixTapLauncher != null) {
             try {
                 sixTapLauncher.launch(intent);
             } catch (android.content.ActivityNotFoundException anfe) {
+                String action = intent != null ? intent.getAction() : "null";
+                Globals.getInstance().vpisiKronologijo("SIXTAP LAUNCH NAPAKA R:" + racunId + " ActivityNotFoundException Action:" + action);
                 Toast.makeText(this, "Aplikacija Worldline Tap On ni nameščena na napravi!", Toast.LENGTH_LONG).show();
                 if (paymentResultListener != null) {
                     paymentResultListener.onSixTapResult(RESULT_CANCELED, null);
                 }
             } catch (Exception e) {
+                Globals.getInstance().vpisiKronologijo("SIXTAP LAUNCH NAPAKA R:" + racunId + " " + e.getClass().getSimpleName() + ": " + e.getMessage());
                 Toast.makeText(this, "Napaka pri zagonu Worldline Tap On: " + e.getMessage(), Toast.LENGTH_LONG).show();
                 if (paymentResultListener != null) {
                     paymentResultListener.onSixTapResult(RESULT_CANCELED, null);
                 }
+            }
+        } else {
+            Globals.getInstance().vpisiKronologijo("SIXTAP LAUNCH NAPAKA R:" + racunId + " sixTapLauncher=null");
+            if (paymentResultListener != null) {
+                paymentResultListener.onSixTapResult(RESULT_CANCELED, null);
             }
         }
     }
@@ -308,6 +339,10 @@ public class MainActivity extends AppCompatActivity {
         tapOnRecoverStevec++;
 
         Globals g = Globals.getInstance();
+        if (g.isPayTenA()) {
+            g.vpisiKronologijoDebugL0("PAYTEN VKLOPLJEN (Pkg:" + g.getPayTenAActivityMain() + " Storno:" + g.isPayTenAStorno() + ")");
+            return;
+        }
         if (!g.isSixTap()) {
             return;
         }
@@ -425,7 +460,8 @@ public class MainActivity extends AppCompatActivity {
     private void handleStartupSixTapResult(int resultCode, android.content.Intent data, int expectedRacunId) {
         Globals.getInstance().setSixtapintransaction(false);
         if (resultCode == RESULT_OK && data != null) {
-            si.ros.RosKasa.payment.models.SixTapResponse resp = si.ros.RosKasa.payment.SixTapPaymentService.parseResponseIntent(data);
+            si.ros.RosKasa.payment.models.SixTapResponse resp = si.ros.RosKasa.payment.SixTapPaymentService.parseResponseIntent(
+                    data, expectedRacunId, si.ros.RosKasa.payment.SixTapPaymentService.OP_LAST_TRANSACTION);
             if (resp.getpRacunId() <= 0 && expectedRacunId > 0) {
                 resp.setpRacunId(expectedRacunId);
             }
@@ -439,11 +475,15 @@ public class MainActivity extends AppCompatActivity {
                 si.ros.RosKasa.payment.PaymentRecoveryManager.saveConfirmedPOSTransaction(this, resp, si.ros.RosKasa.payment.PaymentRecoveryManager.POS_STATE_POS_CONFIRMED);
                 bookConfirmedPOSTransaction(resp);
             } else {
-                Globals.getInstance().vpisiKronologijo("SIXTAP LAST_TRANSACTION NEUSPEH R:" + (resp.getpRacunId() > 0 ? resp.getpRacunId() : expectedRacunId));
+                Globals.getInstance().vpisiKronologijo("SIXTAP LAST_TRANSACTION NEUSPEH R:" + (resp.getpRacunId() > 0 ? resp.getpRacunId() : expectedRacunId)
+                        + " Result:" + resp.getResult() + " Err:" + resp.getErrorCondition() + " Remark:" + resp.getRemark()
+                        + (resp.getpFault().isEmpty() ? "" : (" Fault:" + resp.getpFault())));
                 si.ros.RosKasa.payment.PaymentRecoveryManager.clearAllRecoveryData(this);
             }
         } else {
-            Globals.getInstance().vpisiKronologijo("SIXTAP LAST_TRANSACTION PREKLICAN R:" + expectedRacunId);
+            Globals.getInstance().vpisiKronologijo("SIXTAP LAST_TRANSACTION PREKLICAN R:" + expectedRacunId
+                    + " resultCode:" + resultCode + " hasData:" + (data != null)
+                    + (data != null ? (" Extras:" + si.ros.RosKasa.payment.SixTapPaymentService.summarizeIntentExtras(data)) : ""));
             si.ros.RosKasa.payment.PaymentRecoveryManager.clearAllRecoveryData(this);
         }
     }

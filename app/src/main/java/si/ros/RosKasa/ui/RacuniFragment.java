@@ -1450,8 +1450,9 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
 
             @Override
             public void onSixTapResult(int resultCode, Intent data) {
+                Globals.getInstance().setSixtapintransaction(false);
                 if (resultCode == android.app.Activity.RESULT_OK && data != null) {
-                    SixTapResponse resp = SixTapPaymentService.parseResponseIntent(data);
+                    SixTapResponse resp = SixTapPaymentService.parseResponseIntent(data, racunId, op);
                     if (resp.isSuccess()) {
                         String sessionId = resp.getpWpiSessionId() != null ? resp.getpWpiSessionId() : (Globals.getInstance().getZadnjiWpiSessionId() != null ? Globals.getInstance().getZadnjiWpiSessionId() : "");
                         String errCond = resp.getErrorCondition() != null && !resp.getErrorCondition().isEmpty() ? resp.getErrorCondition() : "WPI_ERR_COND_NONE";
@@ -1495,9 +1496,16 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                                 slip.setAuthReference(resp.getAcqreference() != null ? resp.getAcqreference() : mRef);
                                 slip.setAvtorizacija("REF");
 
-                                RosKasaSoapClient.setSlipEma(serverUrl, token, slip);
+                                boolean slipOk = RosKasaSoapClient.setSlipEma(serverUrl, token, slip);
+                                if (slipOk) {
+                                    Globals.getInstance().vpisiKronologijo("SIXTAP setSlipEma storno USPEH R:" + racunId);
+                                } else {
+                                    Globals.getInstance().vpisiKronologijo("SIXTAP setSlipEma storno OPOZORILO: strežnik ni potrdil slipa R:" + racunId);
+                                }
                                 PaymentRecoveryManager.clearAllRecoveryData(requireContext());
                             } catch (Exception e) {
+                                Globals.getInstance().vpisiKronologijo("SIXTAP setSlipEma storno NAPAKA R:" + racunId + " " + e.getMessage());
+                                PaymentRecoveryManager.clearAllRecoveryData(requireContext());
                                 Log.w(TAG, "setSlipEma storno racuna napaka: " + e.getMessage());
                             }
                             mainHandler.post(() -> izvediStornoRacunaNaStrezniku(item, racun, stornoRazlogId, novoNarocilo, urejamStorno));
@@ -1505,7 +1513,7 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                     } else {
                         PaymentRecoveryManager.clearAllRecoveryData(requireContext());
                         String sessionId = resp.getpWpiSessionId() != null ? resp.getpWpiSessionId() : "";
-                        Globals.getInstance().vpisiKronologijo("SIXTAP RESULT OK R:" + racunId + " LokalReference R:" + mRef + " SIXTAP " + op + " result: WPI_RESULT_FAILURE Error: " + resp.getErrorCondition() + " za M_REF:  remark: " + resp.getRemark() + " SESSION_ID: " + sessionId);
+                        Globals.getInstance().vpisiKronologijo("SIXTAP RESULT OK R:" + racunId + " LokalReference R:" + mRef + " SIXTAP " + op + " result: WPI_RESULT_FAILURE Error: " + resp.getErrorCondition() + " za M_REF:  remark: " + resp.getRemark() + " SESSION_ID: " + sessionId + (resp.getpFault().isEmpty() ? "" : (" Fault:" + resp.getpFault())));
                         Globals.getInstance().vpisiKronologijo("SIXTAP ClearPendingPayment ReqEmaAfterRefund=" + pozicijaId + " Error:" + resp.getErrorCondition() + "  R:" + racunId);
 
                         new AlertDialog.Builder(requireContext())
@@ -1516,7 +1524,7 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                     }
                 } else {
                     PaymentRecoveryManager.clearAllRecoveryData(requireContext());
-                    Globals.getInstance().vpisiKronologijo("SIXTAP ClearPendingPayment ReqEmaAfterRefund=" + pozicijaId + " Preklic_uporabnika  R:" + racunId);
+                    Globals.getInstance().vpisiKronologijo("SIXTAP ClearPendingPayment ReqEmaAfterRefund=" + pozicijaId + " Preklic_uporabnika R:" + racunId + " resultCode:" + resultCode + " hasData:" + (data != null) + (data != null ? (" Extras:" + SixTapPaymentService.summarizeIntentExtras(data)) : ""));
                     Toast.makeText(requireContext(), "Storno na POS terminalu prekinjen. Račun NI bil storniran.", Toast.LENGTH_SHORT).show();
                 }
             }
@@ -1540,16 +1548,18 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
         final BigDecimal skupajZnesek = znesek.add(napitnina);
         final String mRef = pl.getMRef();
 
+        Globals.getInstance().vpisiKronologijo("PAYTEN void (storno racuna) za R:" + racunId + " Poz:" + pozicijaId + " Z:" + skupajZnesek + " M_REF:" + mRef);
         Intent paytenIntent = PaytenPaymentService.buildPaymentIntent(requireContext(), racunId, pozicijaId, skupajZnesek, "void", mRef);
         Toast.makeText(requireContext(), "Storniranje POS transakcije (PayTen void)...", Toast.LENGTH_SHORT).show();
 
         activity.launchPayten(paytenIntent, new MainActivity.PaymentResultListener() {
             @Override
             public void onPaytenResult(int resultCode, Intent data) {
+                Globals.getInstance().setPayTenIntransaction(false);
                 if (resultCode == android.app.Activity.RESULT_OK && data != null) {
-                    PaytenResponse resp = PaytenPaymentService.parseResponseIntent(data);
+                    PaytenResponse resp = PaytenPaymentService.parseResponseIntent(data, racunId, "void");
                     if (resp.isSuccess()) {
-                        Globals.getInstance().vpisiKronologijo("PAYTEN RESULT OK R:" + racunId + " void M_REF:" + resp.getPaymentSolutionReference() + " Auth:" + resp.getpAuthorizationCode());
+                        Globals.getInstance().vpisiKronologijo("PAYTEN RESULT OK R:" + racunId + " void M_REF:" + resp.getPaymentSolutionReference() + " Auth:" + resp.getpAuthorizationCode() + " Code:" + resp.getCode());
                         executor.execute(() -> {
                             try {
                                 String serverUrl = prefs.getServerUrl();
@@ -1572,16 +1582,24 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                                 slip.setAuthReference(resp.getpAuthorizationCode() != null ? resp.getpAuthorizationCode() : mRef);
                                 slip.setAvtorizacija("REF");
 
-                                RosKasaSoapClient.setSlipEma(serverUrl, token, slip);
+                                Globals.getInstance().vpisiKronologijo("PAYTEN setSlipEma void R:" + racunId + " M_REF:" + slip.getAcqTransRef() + " Auth:" + slip.getAuthReference());
+                                boolean slipOk = RosKasaSoapClient.setSlipEma(serverUrl, token, slip);
+                                if (slipOk) {
+                                    Globals.getInstance().vpisiKronologijo("PAYTEN setSlipEma void USPEH R:" + racunId);
+                                } else {
+                                    Globals.getInstance().vpisiKronologijo("PAYTEN setSlipEma void OPOZORILO: strežnik ni potrdil slipa R:" + racunId);
+                                }
                                 PaymentRecoveryManager.clearAllRecoveryData(requireContext());
                             } catch (Exception e) {
+                                Globals.getInstance().vpisiKronologijo("PAYTEN setSlipEma void NAPAKA R:" + racunId + " " + e.getMessage());
+                                PaymentRecoveryManager.clearAllRecoveryData(requireContext());
                                 Log.w(TAG, "setSlipEma Payten storno racuna napaka: " + e.getMessage());
                             }
                             mainHandler.post(() -> izvediStornoRacunaNaStrezniku(item, racun, stornoRazlogId, novoNarocilo, urejamStorno));
                         });
                     } else {
                         PaymentRecoveryManager.clearAllRecoveryData(requireContext());
-                        Globals.getInstance().vpisiKronologijo("PAYTEN RESULT FAIL R:" + racunId + " void Code:" + resp.getCode() + " Msg:" + resp.getMessage());
+                        Globals.getInstance().vpisiKronologijo("PAYTEN RESULT FAIL R:" + racunId + " void Code:" + resp.getCode() + " Msg:" + resp.getMessage() + " Status:" + resp.getStatus() + (resp.getpFault().isEmpty() ? "" : (" Fault:" + resp.getpFault())));
                         new AlertDialog.Builder(requireContext())
                                 .setTitle("Napaka storno PayTen")
                                 .setMessage("Storno na POS terminalu ni uspel: " + resp.getCode() + " " + resp.getMessage() + "\n\nRačun NI bil storniran!")
@@ -1590,7 +1608,7 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                     }
                 } else {
                     PaymentRecoveryManager.clearAllRecoveryData(requireContext());
-                    Globals.getInstance().vpisiKronologijo("PAYTEN void prekinjen R:" + racunId);
+                    Globals.getInstance().vpisiKronologijo("PAYTEN void prekinjen R:" + racunId + " resultCode:" + resultCode + " hasData:" + (data != null) + (data != null ? (" Extras:" + PaytenPaymentService.summarizeIntentExtras(data)) : ""));
                     Toast.makeText(requireContext(), "Storno PayTen prekinjen. Račun NI bil storniran.", Toast.LENGTH_SHORT).show();
                 }
             }

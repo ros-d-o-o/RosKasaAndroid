@@ -45,6 +45,7 @@ public class PaytenPaymentService {
             PaymentRecoveryManager.PaytenPendingInfo pending = PaymentRecoveryManager.tryGetPaytenPendingPayment(context);
             if (pending.isValid() && pending.elapsedSec >= PaymentRecoveryManager.PAYTEN_COOLDOWN_STRICT_SEC) {
                 g.setPayTenIntransaction(false);
+                g.vpisiKronologijoDebugL1("PAYTEN IN_TRANSACTION TIMEOUT RESET: R:" + pending.racunId + " PretekliCas:" + pending.elapsedSec + "s");
             }
         }
         return g.isPayTenIntransaction();
@@ -59,6 +60,7 @@ public class PaytenPaymentService {
         if (callback == null) return;
         Globals g = Globals.getInstance();
         if (!g.isPayTenA()) {
+            g.vpisiKronologijo("PAYTEN INTENT BLOKIRAN: R:" + racunId + " Razlog:NI_VKLOPLJEN");
             callback.onBlocked("PayTen ni vklopljen.");
             return;
         }
@@ -84,6 +86,7 @@ public class PaytenPaymentService {
                     int[] confirmedState = new int[1];
                     if (PaymentRecoveryManager.tryGetConfirmedPaytenTransaction(context, confirmedResp, confirmedState)
                             && confirmedResp.getpRacunId() == racunId) {
+                        g.vpisiKronologijo("PAYTEN RECOVERY START: R:" + reqRacunIdStr + " M_REF:" + confirmedResp.getPaymentSolutionReference() + " Auth:" + confirmedResp.getpAuthorizationCode() + " State:" + confirmedState[0]);
                         callback.onRecoverConfirmed(confirmedResp);
                         return;
                     }
@@ -155,12 +158,15 @@ public class PaytenPaymentService {
                     if (pending.state == PaymentRecoveryManager.PAYTEN_STATE_POS_CONFIRMED
                             || pending.state == PaymentRecoveryManager.PAYTEN_STATE_LOCAL_RECORDED) {
                         g.vpisiKronologijo("PAYTEN OPOZORILO: Nov nakup za R:" + reqRacunIdStr + " čisti stanje prejšnjega R:" + pending.racunId + " State:" + pending.state);
+                    } else {
+                        g.vpisiKronologijoDebugL1("PAYTEN CLEAR PREV PENDING: R:" + reqRacunIdStr + " PrevR:" + pending.racunId + " State:" + pending.state + " PretekliCas:" + pending.elapsedSec + "s");
                     }
                     PaymentRecoveryManager.clearPaytenPendingPayment(context);
                 }
             }
         }
 
+        g.vpisiKronologijoDebugL1("PAYTEN CHECK OK: R:" + reqRacunIdStr + " PlaciloId:" + placiloId + " Z:" + amount);
         callback.onProceedLaunch();
     }
 
@@ -187,7 +193,11 @@ public class PaytenPaymentService {
         String opClass = (operation != null && !operation.isEmpty()) ? operation : "purchase";
 
         String jsonRequest = buildJsonRequest(pin, String.valueOf(amountCents), pkg, "POS", opClass, authCode, transactionId);
-        Log.i(TAG, "PayTen Zahteva za R:" + racunId + ": " + jsonRequest);
+        String maskedJsonRequest = maskPinInJson(jsonRequest, pin);
+        Log.i(TAG, "PayTen Zahteva za R:" + racunId + ": " + maskedJsonRequest);
+        g.vpisiKronologijo("PAYTEN INTENT SEND R:" + racunId + " Poz:" + pozicijaId + " Op:" + opClass
+                + " Z:" + amount + " (" + amountCents + "c) Comp:" + activityMain + "/" + activitySplash
+                + " REQUEST_JSON:" + maskedJsonRequest);
 
         Intent intent = new Intent();
         intent.setComponent(new ComponentName(activityMain, activitySplash));
@@ -233,10 +243,17 @@ public class PaytenPaymentService {
     }
 
     public static PaytenResponse parseResponseIntent(Intent data) {
+        return parseResponseIntent(data, Globals.getInstance().getZadnjiPayTenARacunId(), "");
+    }
+
+    public static PaytenResponse parseResponseIntent(Intent data, int racunId, String operacija) {
+        Globals g = Globals.getInstance();
+        String opTag = (operacija != null && !operacija.isEmpty()) ? (" Op:" + operacija) : "";
         PaytenResponse resp = new PaytenResponse();
         if (data == null) {
             resp.setResult("Napaka");
             resp.setpFault("Intent data is null");
+            g.vpisiKronologijo("PAYTEN RESPONSE NAPAKA R:" + racunId + opTag + " Intent data is null");
             return resp;
         }
 
@@ -244,18 +261,22 @@ public class PaytenPaymentService {
         if (extras == null) {
             resp.setResult("Napaka");
             resp.setpFault("Extras is null");
+            g.vpisiKronologijo("PAYTEN RESPONSE NAPAKA R:" + racunId + opTag + " Extras is null");
             return resp;
         }
 
         CharSequence seq = extras.getCharSequence("RESPONSE_JSON_STRING");
         if (seq == null) {
+            String extrasSummary = summarizeIntentExtras(data);
             resp.setResult("Napaka");
-            resp.setpFault("RESPONSE_JSON_STRING ni najden");
+            resp.setpFault("RESPONSE_JSON_STRING ni najden (" + extrasSummary + ")");
+            g.vpisiKronologijo("PAYTEN RESPONSE NAPAKA R:" + racunId + opTag + " RESPONSE_JSON_STRING ni najden Extras:" + extrasSummary);
             return resp;
         }
 
         String jsonString = seq.toString();
         Log.i(TAG, "PayTen Odgovor JSON: " + jsonString);
+        logLongPaytenJson(g, "PAYTEN RESPONSE JSON R:" + racunId + opTag, jsonString);
 
         try {
             JSONObject root = new JSONObject(jsonString);
@@ -340,15 +361,83 @@ public class PaytenPaymentService {
                     } else {
                         resp.setResult("Napaka");
                     }
+                } else {
+                    resp.setResult("Napaka");
+                    resp.setpFault("Manjka objekt 'status' v PayTen odgovoru");
                 }
+            } else {
+                resp.setResult("Napaka");
+                resp.setpFault("Manjka objekt 'response' v PayTen odgovoru");
             }
         } catch (Exception e) {
             Log.e(TAG, "Napaka pri razčlenjevanju PayTen odgovora: " + e.getMessage(), e);
             resp.setResult("Napaka");
             resp.setpFault("JSON parse napaka: " + e.getMessage());
+            g.vpisiKronologijo("PAYTEN RESPONSE PARSE NAPAKA R:" + racunId + opTag + " " + e.getMessage());
         }
 
+        g.vpisiKronologijoDebugL1("PAYTEN PARSED R:" + racunId + opTag
+                + " Result:" + resp.getResult()
+                + " Code:" + resp.getCode()
+                + " Msg:" + resp.getMessage()
+                + " Status:" + resp.getStatus()
+                + " Resp:" + resp.getResponse()
+                + " OpName:" + resp.getOperationName()
+                + " M_REF:" + resp.getPaymentSolutionReference()
+                + " Auth:" + resp.getpAuthorizationCode()
+                + " Amt:" + resp.getAuthorizedAmount()
+                + " ZPOS:" + resp.getZnesekPOS()
+                + " Tip:" + resp.getTipAmount() + "/" + resp.getpNapitnina()
+                + " Card:" + resp.getCardNumber()
+                + " AID:" + resp.getApplicationIdentifier()
+                + " RRN:" + resp.getRrn()
+                + " Term:" + resp.getTerminalId()
+                + " Bank:" + resp.getBankName()
+                + (resp.getpFault().isEmpty() ? "" : (" Fault:" + resp.getpFault())));
+
         return resp;
+    }
+
+    private static String maskPinInJson(String jsonRequest, String pin) {
+        if (jsonRequest == null) return "";
+        if (pin == null || pin.isEmpty()) return jsonRequest;
+        return jsonRequest.replace("\"pin\":\"" + pin + "\"", "\"pin\":\"***(len=" + pin.length() + ")\"");
+    }
+
+    private static void logLongPaytenJson(Globals g, String prefix, String json) {
+        if (g == null || json == null) return;
+        final int maxChunk = 780;
+        if (json.length() <= maxChunk) {
+            g.vpisiKronologijo(prefix + " " + json);
+            return;
+        }
+        int totalParts = (json.length() + maxChunk - 1) / maxChunk;
+        for (int i = 0; i < totalParts; i++) {
+            int start = i * maxChunk;
+            int end = Math.min(json.length(), start + maxChunk);
+            g.vpisiKronologijo(prefix + " [" + (i + 1) + "/" + totalParts + "] " + json.substring(start, end));
+        }
+    }
+
+    public static String summarizeIntentExtras(Intent data) {
+        if (data == null) return "intent=null";
+        Bundle extras = data.getExtras();
+        if (extras == null || extras.isEmpty()) return "extras=empty";
+        StringBuilder sb = new StringBuilder();
+        for (String key : extras.keySet()) {
+            if (sb.length() > 0) sb.append(", ");
+            Object val = extras.get(key);
+            String valStr = val != null ? String.valueOf(val) : "null";
+            if (valStr.length() > 300) {
+                valStr = valStr.substring(0, 300) + "...";
+            }
+            sb.append(key).append("=").append(valStr);
+            if (sb.length() > 650) {
+                sb.append("...");
+                break;
+            }
+        }
+        return sb.toString();
     }
 
     private static String optStringCI(JSONObject obj, String key) {

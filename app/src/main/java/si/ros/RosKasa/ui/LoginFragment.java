@@ -245,10 +245,8 @@ public class LoginFragment extends Fragment {
             return;
         }
 
-        if (rawUrl != null) {
-            rawUrl = rawUrl.replaceAll("\\s+", "");
-        }
-        if (rawUrl == null || rawUrl.isEmpty() || mobileId.isEmpty() || uIme.isEmpty() || geslo.isEmpty()) {
+        rawUrl = rawUrl.replaceAll("\\s+", "");
+        if (rawUrl.isEmpty() || mobileId.isEmpty() || uIme.isEmpty() || geslo.isEmpty()) {
             Toast.makeText(requireContext(), "Prosim izpolnite vsa polja!", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -318,10 +316,8 @@ public class LoginFragment extends Fragment {
     @Override
     public void onResume() {
         super.onResume();
-        if (getActivity() instanceof MainActivity) {
-            ((MainActivity) getActivity()).setOnNfcTagReadListener(cardInfo -> {
-                mainHandler.post(() -> handleNfcLogin(cardInfo));
-            });
+        if (getActivity() instanceof MainActivity mainAct) {
+            mainAct.setOnNfcTagReadListener(cardInfo -> mainHandler.post(() -> handleNfcLogin(cardInfo)));
         }
     }
 
@@ -433,8 +429,7 @@ public class LoginFragment extends Fragment {
                     }
 
                     // Enkratna SixTap recovery kontrola šele PO prijavi in osvežitvi getAppConfig
-                    if (getActivity() instanceof MainActivity) {
-                        MainActivity mainAct = (MainActivity) getActivity();
+                    if (getActivity() instanceof MainActivity mainAct) {
                         mainAct.runOnUiThread(mainAct::tapOnRecoverExecute);
                     }
 
@@ -465,8 +460,7 @@ public class LoginFragment extends Fragment {
             });
         }
 
-        if (getActivity() instanceof MainActivity) {
-            MainActivity mainAct = (MainActivity) getActivity();
+        if (getActivity() instanceof MainActivity mainAct) {
             mainAct.navigateToFragment(new MizeFragment());
         }
     }
@@ -503,7 +497,7 @@ public class LoginFragment extends Fragment {
                 : (prefs.getTocilnicaId() > 0 ? prefs.getTocilnicaId() : prefs.getHisObrat());
         try {
             List<CenikListAdapter.CenikItem> cenik = RosKasaSoapClient.getCenik(prefs.getServerUrl(), prefs.getToken(), strmId);
-            if (cenik != null && !cenik.isEmpty()) {
+            if (!cenik.isEmpty()) {
                 g.setCachedCenik(cenik);
             }
         } catch (Exception ex) {
@@ -515,7 +509,7 @@ public class LoginFragment extends Fragment {
         if (tipkePosId > 0) {
             try {
                 List<HitraTipkaTp> tipke = RosKasaSoapClient.getHitreTipke(prefs.getServerUrl(), prefs.getToken(), tipkePosId);
-                if (tipke != null && !tipke.isEmpty()) {
+                if (!tipke.isEmpty()) {
                     g.setCachedHitreTipke(tipke);
                 }
             } catch (Exception ex) {
@@ -531,14 +525,14 @@ public class LoginFragment extends Fragment {
         // 5. Storno razlogi
         try {
             List<si.ros.RosKasa.models.StornoRazlogTp> sr = RosKasaSoapClient.getStornoRazlogi(prefs.getServerUrl(), prefs.getToken());
-            if (sr != null && !sr.isEmpty()) g.setCachedStornoRazlogi(sr);
+            if (!sr.isEmpty()) g.setCachedStornoRazlogi(sr);
         } catch (Exception ignored) {}
 
         // 6. Lojalnostni popusti
         if (g.ispLojalnostPopust()) {
             try {
                 List<LojalnostnaTp> loj = RosKasaSoapClient.getLojalnostna(prefs.getServerUrl(), prefs.getToken());
-                if (loj != null && !loj.isEmpty()) {
+                if (!loj.isEmpty()) {
                     g.setCachedLojalnostna(loj);
                 }
             } catch (Exception ex) {
