@@ -208,6 +208,8 @@ public class Globals {
     private boolean printamSlipNaRacun = true; // Tiskanje POS slipa na isti trak za računom
     private boolean skrijGumbiZklop = false; // Skrij gumb za izhod/izklop aplikacije
     private boolean akcije = false; // Vklop avtomatskih akcij in kuponov
+    private boolean akcijeMize = true; // [AKCIJE_MIZE] Prikaz gumba Kupon akcija na zavihku Mize (ko je AKCIJE=D)
+    private boolean akcijePlacila = true; // [AKCIJE_PLACILA] Prikaz gumba Kupon za popust na zavihku Plačila (ko je AKCIJE=D)
     private boolean inkasoAnalitika = false; // Analitični izpis inkasa po osebah in plačilih
     private boolean autoPrintRacun = false; // [AVTOMATSKIIZPISRACUNA] Avtomatski izpis računa ob polnem plačilu
     private boolean pLogout = false; // [ODJAVA] Prikaz gumba Odjava in odjava ob zaklepu
@@ -1034,6 +1036,22 @@ public class Globals {
         if (kvPairs.containsKey("PRINTAMSLIPNARACUN")) this.printamSlipNaRacun = "D".equalsIgnoreCase(kvPairs.get("PRINTAMSLIPNARACUN"));
         if (kvPairs.containsKey("SKRIJGUMBIZKLOP")) this.skrijGumbiZklop = "D".equalsIgnoreCase(kvPairs.get("SKRIJGUMBIZKLOP"));
         if (kvPairs.containsKey("AKCIJE")) this.akcije = "D".equalsIgnoreCase(kvPairs.get("AKCIJE"));
+        if (kvPairs.containsKey("AKCIJE_MIZE")) {
+            String v = kvPairs.get("AKCIJE_MIZE");
+            this.akcijeMize = !"N".equalsIgnoreCase(v) && !"0".equals(v) && !"FALSE".equalsIgnoreCase(v);
+        }
+        if (kvPairs.containsKey("AKCIJEMIZE")) {
+            String v = kvPairs.get("AKCIJEMIZE");
+            this.akcijeMize = !"N".equalsIgnoreCase(v) && !"0".equals(v) && !"FALSE".equalsIgnoreCase(v);
+        }
+        if (kvPairs.containsKey("AKCIJE_PLACILA")) {
+            String v = kvPairs.get("AKCIJE_PLACILA");
+            this.akcijePlacila = !"N".equalsIgnoreCase(v) && !"0".equals(v) && !"FALSE".equalsIgnoreCase(v);
+        }
+        if (kvPairs.containsKey("AKCIJEPLACILA")) {
+            String v = kvPairs.get("AKCIJEPLACILA");
+            this.akcijePlacila = !"N".equalsIgnoreCase(v) && !"0".equals(v) && !"FALSE".equalsIgnoreCase(v);
+        }
         if (kvPairs.containsKey("INKASOANALITIKA")) this.inkasoAnalitika = "D".equalsIgnoreCase(kvPairs.get("INKASOANALITIKA"));
         if (kvPairs.containsKey("AVTOMATSKIIZPISRACUNA")) this.autoPrintRacun = "D".equalsIgnoreCase(kvPairs.get("AVTOMATSKIIZPISRACUNA"));
         if (kvPairs.containsKey("ODJAVA")) this.pLogout = "D".equalsIgnoreCase(kvPairs.get("ODJAVA"));
@@ -1678,6 +1696,12 @@ public class Globals {
     public boolean isPrintamSlipNaRacun() { return printamSlipNaRacun; }
     public boolean isSkrijGumbiZklop() { return skrijGumbiZklop; }
     public boolean isAkcije() { return akcije; }
+    public boolean isAkcijeMize() { return akcijeMize; }
+    public void setAkcijeMize(boolean akcijeMize) { this.akcijeMize = akcijeMize; }
+    public boolean isAkcijePlacila() { return akcijePlacila; }
+    public void setAkcijePlacila(boolean akcijePlacila) { this.akcijePlacila = akcijePlacila; }
+    public boolean isAkcijeMizeVisible() { return akcije && akcijeMize; }
+    public boolean isAkcijePlacilaVisible() { return akcije && akcijePlacila; }
     public boolean isInkasoAnalitika() { return inkasoAnalitika; }
     public boolean isAutoPrintRacun() { return autoPrintRacun; }
     public boolean ispLogout() { return pLogout; }

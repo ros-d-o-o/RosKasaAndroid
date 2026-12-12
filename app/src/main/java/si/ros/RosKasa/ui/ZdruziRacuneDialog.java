@@ -108,6 +108,20 @@ public class ZdruziRacuneDialog {
                         int osebaId = g.getTekocaOsebaId() > 0 ? g.getTekocaOsebaId() : 1;
 
                         List<Integer> listIds = new ArrayList<>(selectedRacunIds);
+
+                        // Delphi FormZdruziRacune: računa z aktivno akcijo ali kuponom ni dovoljeno združevati
+                        for (Integer rIdCheck : listIds) {
+                            si.ros.RosKasa.models.RacunTp fullCheck = RosKasaSoapClient.getRacun(serverUrl, token, rIdCheck);
+                            if (fullCheck != null && fullCheck.hasActiveAkcijaOrKupon()) {
+                                mainHandler.post(() -> {
+                                    pbLoading.setVisibility(View.GONE);
+                                    btnPotrdiZdruzi.setEnabled(true);
+                                    Toast.makeText(context, "Račun #" + rIdCheck + " ima aktivno akcijo ali kupon — združevanje ni dovoljeno!", Toast.LENGTH_LONG).show();
+                                });
+                                return;
+                            }
+                        }
+
                         StringBuilder sbMarker = new StringBuilder("Z: ");
                         for (int i = 0; i < listIds.size(); i++) {
                             if (i > 0) sbMarker.append("/");

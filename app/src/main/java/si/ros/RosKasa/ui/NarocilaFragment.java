@@ -463,6 +463,9 @@ public class NarocilaFragment extends Fragment {
         if (currentRacun.getAkcijaId() != null && currentRacun.getAkcijaId() > 0) {
             return "AKCIJA=" + currentRacun.getAkcijaId();
         }
+        if (currentRacun.hasActiveAkcijaOrKupon()) {
+            return "KUPON=" + (!currentRacun.getKuponId().isEmpty() ? currentRacun.getKuponId() : "AKCIJA");
+        }
         String bkarta = currentRacun.getBkartaId() != null ? currentRacun.getBkartaId().trim() : "";
         if (!bkarta.isEmpty() && !"0".equals(bkarta) && !"null".equalsIgnoreCase(bkarta) && !"anyType{}".equals(bkarta)) {
             return "BKARTA=" + bkarta;
@@ -2208,7 +2211,7 @@ public class NarocilaFragment extends Fragment {
     private boolean preveriPopustNaRacunu() {
         if (currentRacun == null) return false;
         if (currentRacun.getLojalnostId() != null && currentRacun.getLojalnostId() > 0) return true;
-        if (currentRacun.getAkcijaId() != null && currentRacun.getAkcijaId() > 0) return true;
+        if (currentRacun.hasActiveAkcijaOrKupon()) return true;
         if (currentRacun.getRacPlaci() != null) {
             for (PlaciloTp pl : currentRacun.getRacPlaci()) {
                 if (pl != null && !pl.isRowDeleted()) {

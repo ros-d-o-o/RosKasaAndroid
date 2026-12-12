@@ -38,6 +38,10 @@ public class StornoRazlogDialog {
     }
 
     public static void show(@NonNull Context context, String serverUrl, String token, OnStornoConfirmedListener listener) {
+        show(context, serverUrl, token, true, listener);
+    }
+
+    public static void show(@NonNull Context context, String serverUrl, String token, boolean allowNovoNarocilo, OnStornoConfirmedListener listener) {
         Dialog dialog = new Dialog(context, R.style.DialogFullScreen);
         View view = LayoutInflater.from(context).inflate(R.layout.dialog_storno_razlog, null);
         dialog.setContentView(view);
@@ -76,6 +80,14 @@ public class StornoRazlogDialog {
 
             if (Globals.getInstance().isRazlogStorno() && razlogId == null) {
                 android.widget.Toast.makeText(context, "Izbira razloga storna je obvezna!", android.widget.Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+            if (!allowNovoNarocilo) {
+                dialog.dismiss();
+                if (listener != null) {
+                    listener.onStornoConfirmed(razlogId, razlogNaziv, false);
+                }
                 return;
             }
 

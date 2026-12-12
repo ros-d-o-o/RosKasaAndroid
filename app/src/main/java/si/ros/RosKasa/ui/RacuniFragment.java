@@ -1333,14 +1333,21 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                     .setPositiveButton("Da", (d, w) -> {
                         dialog.dismiss();
 
+                        RacunTp fullForCheck = racunHolder[0];
+                        boolean imaAkcijoAliKarto = fullForCheck != null && (
+                                fullForCheck.hasActiveAkcijaOrKupon()
+                                || (!fullForCheck.getBkartaId().isEmpty() && !"0".equals(fullForCheck.getBkartaId().trim()))
+                        );
+                        boolean allowNovoIzStorno = !imaAkcijoAliKarto;
+
                         boolean preprecimEdit = Globals.getInstance().isDovoljeno(PraviceConsts.SpreprecimEditStornoPozicij);
                         if (preprecimEdit) {
-                            // Če ima uporabnik nastavljeno SpreprecimEditStornoPozicij se avtomatsko naredi novo naročilo brez možnosti urejanja
-                            izvediStornoRacuna(item, racunHolder[0], null, true, 0);
+                            // Če ima uporabnik nastavljeno SpreprecimEditStornoPozicij se avtomatsko naredi novo naročilo brez možnosti urejanja (razen za akcije/karte!)
+                            izvediStornoRacuna(item, racunHolder[0], null, allowNovoIzStorno, 0);
                         } else {
-                            // Odpremo dialog za izbiro storno razloga in vprašanje za nov račun
-                            StornoRazlogDialog.show(requireContext(), prefs.getServerUrl(), prefs.getToken(), (stornoRazlogId, stornoRazlogNaziv, novoNarocilo) -> {
-                                izvediStornoRacuna(item, racunHolder[0], stornoRazlogId, novoNarocilo, 1);
+                            // Odpremo dialog za izbiro storno razloga in (če je dovoljeno) vprašanje za nov račun
+                            StornoRazlogDialog.show(requireContext(), prefs.getServerUrl(), prefs.getToken(), allowNovoIzStorno, (stornoRazlogId, stornoRazlogNaziv, novoNarocilo) -> {
+                                izvediStornoRacuna(item, racunHolder[0], stornoRazlogId, allowNovoIzStorno && novoNarocilo, 1);
                             });
                         }
                     })
@@ -1667,6 +1674,31 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                 String novIdStr = result != null ? result.getData2() : null;
 
                 if (result != null && result.isSuccess() && stornoIdStr != null && !stornoIdStr.trim().isEmpty() && !stornoIdStr.equals("0")) {
+                    // Delphi storno akcija kuponi (StornoAKcijaKupon2021 / StornoAKcijaKupon2021AA):
+                    if (Globals.getInstance().isAkcije() && racun != null) {
+                        int tipAkc = racun.getTipAkcije() != null ? racun.getTipAkcije() : 0;
+                        if (tipAkc == 99 || tipAkc == 5) {
+                            // Račun je izdal avtomatske kupone -> razveljavi izdane kupone
+                            RosKasaSoapClient.stornoAkcijaAvtomatKupon(prefs.getServerUrl(), prefs.getToken(), racunId);
+                            Globals.getInstance().vpisiKronologijoDebugL1("STORNO AKCIJA AVTOMAT R:" + racunId);
+                        }
+                        boolean imaKoriscenKupon = !racun.getKuponId().isEmpty();
+                        if (!imaKoriscenKupon && racun.getRacPlaci() != null) {
+                            for (PlaciloTp plOrig : racun.getRacPlaci()) {
+                                if (plOrig != null && !plOrig.isRowDeleted() && !plOrig.getKuponId().isEmpty()) {
+                                    int met = Globals.getInstance().placilometoda(plOrig.getPlaciloId());
+                                    if (met != 25 && met != 31) {
+                                        imaKoriscenKupon = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        if (imaKoriscenKupon) {
+                            RosKasaSoapClient.akcijaStornoKupon(prefs.getServerUrl(), prefs.getToken(), racunId);
+                            Globals.getInstance().vpisiKronologijoDebugL1("STORNO AKCIJAKUPON R:" + racunId + " KUPON_ID:" + racun.getKuponId());
+                        }
+                    }
                     try {
                         stornoRacunId = Integer.parseInt(stornoIdStr.trim());
                         if (stornoRacunId > 0) {

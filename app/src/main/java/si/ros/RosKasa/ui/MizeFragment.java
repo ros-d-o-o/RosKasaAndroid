@@ -113,6 +113,16 @@ public class MizeFragment extends Fragment {
         binding.btnMarker.setOnClickListener(v -> odpriNovMarkerNarocilo());
         binding.btnInfo.setOnClickListener(v -> prikaziInfoDialog());
 
+        if (binding.btnKuponAkcija != null) {
+            boolean showKuponMize = Globals.getInstance().isAkcijeMizeVisible();
+            binding.btnKuponAkcija.setVisibility(showKuponMize ? View.VISIBLE : View.INVISIBLE);
+            binding.btnKuponAkcija.setEnabled(showKuponMize);
+            binding.btnKuponAkcija.setOnClickListener(v -> {
+                if (!Globals.getInstance().isAkcijeMizeVisible()) return;
+                AkcijeKuponiDialog.showAkcija14(requireContext(), createdCount -> loadOpenTablesData());
+            });
+        }
+
         updateNatakarInfo();
         setupRajoniBar();
         setupMizeGrid();
@@ -271,6 +281,11 @@ public class MizeFragment extends Fragment {
                     binding.btnVoiceOrder.setVisibility(g.isAiEnabled() ? View.VISIBLE : View.INVISIBLE);
                     setupRajoniBar();
                     loadOpenTablesData();
+        if (binding != null && binding.btnKuponAkcija != null) {
+            boolean showKuponMize = Globals.getInstance().isAkcijeMizeVisible();
+            binding.btnKuponAkcija.setVisibility(showKuponMize ? View.VISIBLE : View.INVISIBLE);
+            binding.btnKuponAkcija.setEnabled(showKuponMize);
+        }
                     Toast.makeText(requireContext(),
                             "Šifranti osveženi (cenik: " + cenikCount + ", tipke: " + tipkeCount + ").",
                             Toast.LENGTH_LONG).show();
@@ -447,6 +462,11 @@ public class MizeFragment extends Fragment {
         super.onResume();
         updateNatakarInfo();
         loadOpenTablesData();
+        if (binding != null && binding.btnKuponAkcija != null) {
+            boolean showKuponMize = Globals.getInstance().isAkcijeMizeVisible();
+            binding.btnKuponAkcija.setVisibility(showKuponMize ? View.VISIBLE : View.INVISIBLE);
+            binding.btnKuponAkcija.setEnabled(showKuponMize);
+        }
     }
 
     private String calculateOdDatum() {

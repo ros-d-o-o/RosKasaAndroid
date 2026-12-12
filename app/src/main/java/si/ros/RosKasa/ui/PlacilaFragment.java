@@ -133,6 +133,9 @@ public class PlacilaFragment extends Fragment {
                 for (PlaciloTp pl : currentRacun.getRacPlaci()) {
                     if (pl != null && !pl.isRowDeleted()) {
                         String nacin = getPaymentName(pl.getPlaciloId());
+                        if (!pl.getKuponId().isEmpty()) {
+                            nacin = nacin + " [Kupon: " + pl.getKuponId() + "]";
+                        }
                         BigDecimal amt = (pl.getDelniZnesek() != null && pl.getDelniZnesek().compareTo(BigDecimal.ZERO) != 0)
                                 ? pl.getDelniZnesek()
                                 : (pl.getZnesek() != null ? pl.getZnesek() : BigDecimal.ZERO);
@@ -186,11 +189,23 @@ public class PlacilaFragment extends Fragment {
                 ? currentRacun.getMarker()
                 : (activeMarker != null ? activeMarker : "");
 
+        String akcijaSuffix = "";
+        if (currentRacun != null) {
+            StringBuilder sbAkc = new StringBuilder();
+            if (currentRacun.getAkcijaId() != null && currentRacun.getAkcijaId() > 0) {
+                sbAkc.append(" | Akc:").append(currentRacun.getAkcijaId());
+            }
+            if (!currentRacun.getKuponId().isEmpty()) {
+                sbAkc.append(" Kup:").append(currentRacun.getKuponId());
+            }
+            akcijaSuffix = sbAkc.toString();
+        }
+
         if (popust99.compareTo(BigDecimal.ZERO) > 0) {
             BigDecimal polnaVsota = znesekRacuna.add(popust99);
-            binding.tvMizaStatus.setText(String.format(Locale.getDefault(), "M: %s  -  Zn: %.2f (Popust: %.2f, ZaPl: %.2f / Pl: %.2f)", markerText, polnaVsota, popust99, znesekRacuna, totalPlacano));
+            binding.tvMizaStatus.setText(String.format(Locale.getDefault(), "M: %s  -  Zn: %.2f (Popust: %.2f, ZaPl: %.2f / Pl: %.2f)%s", markerText, polnaVsota, popust99, znesekRacuna, totalPlacano, akcijaSuffix));
         } else {
-            binding.tvMizaStatus.setText(String.format(Locale.getDefault(), "M: %s  -  Zn: %.2f / Pl: %.2f", markerText, znesekRacuna, totalPlacano));
+            binding.tvMizaStatus.setText(String.format(Locale.getDefault(), "M: %s  -  Zn: %.2f / Pl: %.2f%s", markerText, znesekRacuna, totalPlacano, akcijaSuffix));
         }
 
         boolean crmAktiven = Globals.getInstance().isCrmAktiven();
@@ -216,6 +231,17 @@ public class PlacilaFragment extends Fragment {
 
         if (binding.btnPopust != null) {
             binding.btnPopust.setVisibility(Globals.getInstance().ispPopust99() ? View.VISIBLE : View.INVISIBLE);
+        }
+
+        if (binding.btnPopustAkcija != null) {
+            boolean showAkcPl = Globals.getInstance().isAkcijePlacilaVisible();
+            binding.btnPopustAkcija.setVisibility(showAkcPl ? View.VISIBLE : View.INVISIBLE);
+            binding.btnPopustAkcija.setEnabled(showAkcPl);
+            if (showAkcPl && currentRacun != null && currentRacun.getTipAkcije() != null && currentRacun.getTipAkcije() == 2) {
+                binding.btnPopustAkcija.setText("Kupon akc.\n[STORNIRAJ]");
+            } else {
+                binding.btnPopustAkcija.setText("Kupon za\npopust");
+            }
         }
 
         if (Globals.getInstance().ispLojalnostPopust() && binding != null && binding.btnPayLoyPopust != null) {
@@ -1669,6 +1695,12 @@ public class PlacilaFragment extends Fragment {
 
         binding.btnPopust.setVisibility(Globals.getInstance().ispPopust99() ? View.VISIBLE : View.INVISIBLE);
         binding.btnPopust.setOnClickListener(v -> handlePopust99Click());
+        if (binding.btnPopustAkcija != null) {
+            boolean showAkcPlInit = Globals.getInstance().isAkcijePlacilaVisible();
+            binding.btnPopustAkcija.setVisibility(showAkcPlInit ? View.VISIBLE : View.INVISIBLE);
+            binding.btnPopustAkcija.setEnabled(showAkcPlInit);
+            binding.btnPopustAkcija.setOnClickListener(v -> handlePopustAkcijaClick());
+        }
         binding.btnOpis.setOnClickListener(v -> handleOpisPartnerja());
         boolean crmAktivenInit = Globals.getInstance().isCrmAktiven();
         binding.btnDelovniNalog.setVisibility(crmAktivenInit ? View.VISIBLE : View.INVISIBLE);
@@ -2132,6 +2164,28 @@ public class PlacilaFragment extends Fragment {
 
         pl.setRowDeleted(true);
 
+        // Če smo izbrisali enega izmed več popustov 99 (npr. 2 akcijska kupona tipa 3),
+        // ponovno uveljavimo preostale aktivne popuste 99 na postavkah brez zaokrožitvenega odstopanja
+        if (pl.getPlaciloId() == 99 && currentRacun.getRacPlaci() != null) {
+            for (PlaciloTp rem99 : currentRacun.getRacPlaci()) {
+                if (rem99 != null && !rem99.isRowDeleted() && rem99.getPlaciloId() == 99) {
+                    if (rem99.getOriginalObject() == null) {
+                        rem99.setOriginalObject(rem99.deepCopy());
+                    }
+                    BigDecimal proc = rem99.getStatus();
+                    if (proc != null && proc.compareTo(BigDecimal.ZERO) > 0) {
+                        BigDecimal recalc = Globals.getInstance().popustNaRacun(currentRacun, proc, BigDecimal.ZERO);
+                        rem99.setZnesek(recalc);
+                    }
+                }
+            }
+        }
+
+        final boolean jeAkcijskiKuponPlacilo = Globals.getInstance().isAkcije()
+                && !pl.getKuponId().isEmpty()
+                && metodaBrisanega != 25
+                && metodaBrisanega != 31;
+
         // Sinhroniziraj RACGLAVA.PLACANO z zmanjšanim zneskom (za popust 99 je delni_znesek 0)
         BigDecimal novoPlacano = (currentRacun.getPlacano() != null ? currentRacun.getPlacano() : BigDecimal.ZERO).subtract(znesekBrisanega);
         if (novoPlacano.compareTo(BigDecimal.ZERO) < 0) {
@@ -2154,7 +2208,25 @@ public class PlacilaFragment extends Fragment {
                 int mobileId = 1;
                 try { mobileId = Integer.parseInt(prefs.getMobileId()); } catch (Exception ignored) {}
 
+                // Delphi DeleteVplacilo: če brišemo akcijski kupon na RACPLACI, najprej sprostimo kupon na strežniku
+                if (jeAkcijskiKuponPlacilo) {
+                    boolean stornoOk = RosKasaSoapClient.akcijaStornoKupon(serverUrl, token, currentRacun.getRacunId());
+                    if (!stornoOk) {
+                        throw new Exception("Storno akcijskega kupona na strežniku ni uspel!");
+                    }
+                }
+
                 GetRacunRsTp response = RosKasaSoapClient.setRacun(serverUrl, token, mobileId, currentRacun);
+
+                // Delphi AkcijaStornoRacplaciPopravek: ker akcijaStornoKupon(racunId) sprosti vse kupone računa,
+                // preostale aktivne kupone na RACPLACI ponovno označimo kot koriščene
+                if (jeAkcijskiKuponPlacilo && currentRacun.getRacPlaci() != null) {
+                    for (PlaciloTp rem : currentRacun.getRacPlaci()) {
+                        if (rem != null && !rem.isRowDeleted() && !rem.getKuponId().isEmpty()) {
+                            RosKasaSoapClient.akcijaKoristiKupon(serverUrl, token, rem.getKuponId());
+                        }
+                    }
+                }
                 mainHandler.post(() -> {
                     enableEkran();
                     if (response != null && response.getRacGlava() != null) {
@@ -2184,6 +2256,148 @@ public class PlacilaFragment extends Fragment {
                     populatePlacilaListFromCurrentRacun();
                     Toast.makeText(requireContext(), "Napaka pri brisanju plačila: " + e.getMessage(), Toast.LENGTH_LONG).show();
                 });
+            }
+        });
+    }
+
+    /**
+     * Obravnava klika na gumb "Kupon za popust" (ekvivalent Delphi TfrmKasaMobile.btnPopustAkcijaClick).
+     */
+    private void handlePopustAkcijaClick() {
+        Globals g = Globals.getInstance();
+        if (!g.isAkcijePlacilaVisible()) return;
+
+        if (currentRacun == null || currentRacun.getRacPozic() == null || currentRacun.getRacPozic().isEmpty()) {
+            Toast.makeText(requireContext(), "Ni odprtega računa s postavkami za akcijski kupon!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if ((currentRacun.getfStevilkaRacuna() != null && currentRacun.getfStevilkaRacuna() != 0)
+                || (currentRacun.getStornoRacunId() != null && currentRacun.getStornoRacunId() != 0)
+                || currentRacun.getStatus() >= 2) {
+            Toast.makeText(requireContext(), "Račun je že zaključen ali storniran!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        // 1. PreveriVerzijoRacunNaServerju (oz. najprej shrani lokalni račun R < 0 na strežnik)
+        disableEkran("Preverjanje računa na strežniku...");
+        executor.execute(() -> {
+            try {
+                String serverUrl = prefs.getServerUrl();
+                String token = prefs.getToken();
+                int mobileId = 1;
+                try { mobileId = Integer.parseInt(prefs.getMobileId()); } catch (Exception ignored) {}
+
+                if (currentRacun.getRacunId() <= 0) {
+                    GetRacunRsTp created = RosKasaSoapClient.setRacun(serverUrl, token, mobileId, currentRacun);
+                    if (created == null || !created.isSuccess() || created.getRacGlava() == null) {
+                        String f = (created != null && !created.getFault().isEmpty()) ? created.getFault() : "Napaka setRacun";
+                        mainHandler.post(() -> {
+                            enableEkran();
+                            Toast.makeText(requireContext(), "Napaka pri shranjevanju računa pred kuponom: " + f, Toast.LENGTH_LONG).show();
+                        });
+                        return;
+                    }
+                    final RacunTp srvRac = created.getRacGlava();
+                    mainHandler.post(() -> {
+                        enableEkran();
+                        posodobiRacunIzStreznik(srvRac);
+                        nadaljujPopustAkcijaPoPreverjanjuVerzije();
+                    });
+                    return;
+                }
+
+                int srvVer = RosKasaSoapClient.getVerzijaOfRacglava(serverUrl, token, currentRacun.getRacunId());
+                if (srvVer > 0 && currentRacun.getVerzijaZapisa() > 0 && srvVer != currentRacun.getVerzijaZapisa()) {
+                    RacunTp fresh = RosKasaSoapClient.getRacun(serverUrl, token, currentRacun.getRacunId());
+                    mainHandler.post(() -> {
+                        enableEkran();
+                        if (fresh != null) {
+                            posodobiRacunIzStreznik(fresh);
+                        }
+                        new androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                                .setTitle("Račun osvežen")
+                                .setMessage("Verzija računa na strežniku se je spremenila. Podatki so bili osveženi — poskusite znova.")
+                                .setPositiveButton("V redu", null)
+                                .show();
+                    });
+                    return;
+                }
+
+                mainHandler.post(() -> {
+                    enableEkran();
+                    nadaljujPopustAkcijaPoPreverjanjuVerzije();
+                });
+            } catch (Exception e) {
+                mainHandler.post(() -> {
+                    enableEkran();
+                    Toast.makeText(requireContext(), "Napaka pri preverjanju verzije računa: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void nadaljujPopustAkcijaPoPreverjanjuVerzije() {
+        if (currentRacun == null) return;
+        Globals g = Globals.getInstance();
+
+        // 2. Popust99NaRacunu(racunId, vo=2): preveri, ali je na računu že ročni popust 99, ki NI akcijski
+        if (AkcijeKuponiDialog.imaRocniPopust99NaRacunu(currentRacun)) {
+            g.vpisiKronologijoDebugL1("AKCIJA Napaka - na računu je že popust, ki ni akcijski! R:" + currentRacun.getRacunId());
+            new androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                    .setTitle("Kupon za popust")
+                    .setMessage("Napaka! Na računu je že popust, ki ni akcijski!")
+                    .setPositiveButton("V redu", null)
+                    .show();
+            return;
+        }
+
+        // 3. Kontrola obstoječe akcije na glavi računa
+        int akcId = currentRacun.getAkcijaId() != null ? currentRacun.getAkcijaId() : 0;
+        int tipAkc = currentRacun.getTipAkcije() != null ? currentRacun.getTipAkcije() : 0;
+        if (akcId > 0 && tipAkc != 3) {
+            if (tipAkc == 2) {
+                // Potrditveni dialog za storno lojalnostnega kupona (DlgStornoAkcijaLojalnostOK)
+                String kupTxt = !currentRacun.getKuponId().isEmpty() ? (" (" + currentRacun.getKuponId() + ")") : "";
+                new androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                        .setTitle("Storno kupona za popust")
+                        .setMessage("Na računu je že uveljavljen lojalnostni akcijski kupon" + kupTxt + ".\nAli želite stornirati ta kupon in odstraniti popust?")
+                        .setPositiveButton("Da, storniraj", (d, w) -> {
+                            disableEkran("Storniranje akcijskega kupona...");
+                            executor.execute(() -> {
+                                try {
+                                    int mobileId = 1;
+                                    try { mobileId = Integer.parseInt(prefs.getMobileId()); } catch (Exception ignored) {}
+                                    RacunTp cleared = AkcijeKuponiDialog.brisiAkcijaPopustLojalnostNaRacunu(
+                                            prefs.getServerUrl(), prefs.getToken(), mobileId, currentRacun);
+                                    mainHandler.post(() -> {
+                                        enableEkran();
+                                        posodobiRacunIzStreznik(cleared);
+                                        Toast.makeText(requireContext(), "Akcijski lojalnostni kupon je bil uspešno storniran.", Toast.LENGTH_SHORT).show();
+                                    });
+                                } catch (Exception e) {
+                                    mainHandler.post(() -> {
+                                        enableEkran();
+                                        Toast.makeText(requireContext(), "Napaka pri stornu kupona: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                                    });
+                                }
+                            });
+                        })
+                        .setNegativeButton("Ne", null)
+                        .show();
+            } else {
+                new androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                        .setTitle("Kupon za popust")
+                        .setMessage("Napaka: na računu je že akcija kupon!")
+                        .setPositiveButton("V redu", null)
+                        .show();
+            }
+            return;
+        }
+
+        // 4. Odpri AkcijeKuponiDialog (ShowAkcija3 / ShowAkcija2)
+        AkcijeKuponiDialog.showAkcija23(requireContext(), currentRacun, updatedRacun -> {
+            if (updatedRacun != null) {
+                posodobiRacunIzStreznik(updatedRacun);
             }
         });
     }
