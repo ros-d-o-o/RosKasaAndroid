@@ -181,6 +181,15 @@ public class PlacilaFragment extends Fragment {
                 }
             }
         }
+        BigDecimal pozicPopust = BigDecimal.ZERO;
+        if (currentRacun != null && currentRacun.getRacPozic() != null) {
+            for (PozicijaTp p : currentRacun.getRacPozic()) {
+                if (p != null && !p.isRowDeleted() && p.getZnesekPopust() != null) {
+                    pozicPopust = pozicPopust.add(p.getZnesekPopust().abs());
+                }
+            }
+        }
+        BigDecimal prikazaniPopust = pozicPopust.compareTo(popust99) > 0 ? pozicPopust : popust99;
 
         BigDecimal znesekRacuna = (currentRacun != null && currentRacun.getZnesek() != null) ? currentRacun.getZnesek() : BigDecimal.ZERO;
         BigDecimal totalPlacano = (currentRacun != null && currentRacun.getPlacano() != null) ? currentRacun.getPlacano() : BigDecimal.ZERO;
@@ -198,12 +207,15 @@ public class PlacilaFragment extends Fragment {
             if (!currentRacun.getKuponId().isEmpty()) {
                 sbAkc.append(" Kup:").append(currentRacun.getKuponId());
             }
+            if (jeNivelacijaNaRacunu(currentRacun)) {
+                sbAkc.append(" | NIVELACIJA");
+            }
             akcijaSuffix = sbAkc.toString();
         }
 
-        if (popust99.compareTo(BigDecimal.ZERO) > 0) {
-            BigDecimal polnaVsota = znesekRacuna.add(popust99);
-            binding.tvMizaStatus.setText(String.format(Locale.getDefault(), "M: %s  -  Zn: %.2f (Popust: %.2f, ZaPl: %.2f / Pl: %.2f)%s", markerText, polnaVsota, popust99, znesekRacuna, totalPlacano, akcijaSuffix));
+        if (prikazaniPopust.compareTo(BigDecimal.ZERO) > 0) {
+            BigDecimal polnaVsota = znesekRacuna.add(prikazaniPopust);
+            binding.tvMizaStatus.setText(String.format(Locale.getDefault(), "M: %s  -  Zn: %.2f (Popust: %.2f, ZaPl: %.2f / Pl: %.2f)%s", markerText, polnaVsota, prikazaniPopust, znesekRacuna, totalPlacano, akcijaSuffix));
         } else {
             binding.tvMizaStatus.setText(String.format(Locale.getDefault(), "M: %s  -  Zn: %.2f / Pl: %.2f%s", markerText, znesekRacuna, totalPlacano, akcijaSuffix));
         }
@@ -552,35 +564,49 @@ public class PlacilaFragment extends Fragment {
             return;
         }
 
-        // 1. Preverjanje pravila FiskalnoEnako: če ima račun že plačila, mora biti fiskalnost enaka
-        PlaciloTp firstActive = null;
-        if (currentRacun.getRacPlaci() != null) {
-            for (PlaciloTp pl : currentRacun.getRacPlaci()) {
-                if (pl != null && !pl.isRowDeleted() && pl.getPlaciloId() != 99) {
-                    firstActive = pl;
-                    break;
-                }
-            }
-        }
-        if (firstActive != null && Globals.getInstance().isFiskalnoEnako()) {
-            boolean existingIsFisk = isPlaciloFiskalno(firstActive.getPlaciloId());
-            boolean newIsFisk = isPlaciloFiskalno(placiloId);
-            if (existingIsFisk != newIsFisk) {
-                String obstojeceIme = getPaymentName(firstActive.getPlaciloId());
-                String tipObstoj = existingIsFisk ? "fiskalno" : "nefiskalno";
-                new androidx.appcompat.app.AlertDialog.Builder(requireContext())
-                        .setTitle("FiskalnoEnako - Omejitev")
-                        .setMessage("Račun že ima " + tipObstoj + " plačilo (" + obstojeceIme + ").\n\n"
-                                + "Zaradi nastavitve FiskalnoEnako je dovoljeno doknjižiti le " + tipObstoj + " plačilo.")
-                        .setPositiveButton("V redu", null)
-                        .show();
-                return;
-            }
-        }
-
         final int tempmetoda = Globals.getInstance().placilometoda(placiloId);
         final String nacinNaziv = getPaymentName(placiloId);
         final String uNaziv = nacinNaziv != null ? nacinNaziv.toUpperCase() : "";
+
+        // 1. Preverjanje pravila FiskalnoEnako (Delphi FormKasaMobile.pas:14656 - ne preverjamo za metodo 41, 26 ali PLACILO_ID=99)
+        if (tempmetoda != 41 && tempmetoda != 26 && placiloId != 99) {
+            PlaciloTp firstActive = null;
+            if (currentRacun.getRacPlaci() != null) {
+                for (PlaciloTp pl : currentRacun.getRacPlaci()) {
+                    if (pl != null && !pl.isRowDeleted() && pl.getPlaciloId() != 99) {
+                        int plMet = Globals.getInstance().placilometoda(pl.getPlaciloId());
+                        if (plMet != 41 && plMet != 26) {
+                            firstActive = pl;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (firstActive != null && Globals.getInstance().isFiskalnoEnako()) {
+                boolean existingIsFisk = isPlaciloFiskalno(firstActive.getPlaciloId());
+                boolean newIsFisk = isPlaciloFiskalno(placiloId);
+                if (existingIsFisk != newIsFisk) {
+                    String obstojeceIme = getPaymentName(firstActive.getPlaciloId());
+                    String tipObstoj = existingIsFisk ? "fiskalno" : "nefiskalno";
+                    new androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                            .setTitle("FiskalnoEnako - Omejitev")
+                            .setMessage("Račun že ima " + tipObstoj + " plačilo (" + obstojeceIme + ").\n\n"
+                                    + "Zaradi nastavitve FiskalnoEnako je dovoljeno doknjižiti le " + tipObstoj + " plačilo.")
+                            .setPositiveButton("V redu", null)
+                            .show();
+                    return;
+                }
+            }
+        }
+
+        // Metoda 41 (Nivelacija): v Delphi (FormKasaMobile.pas:14735-14738) se NumDialog NE odpre, vzame celoten zaplacilo
+        if (tempmetoda == 41) {
+            if (!preveriPravilaKombiniranjaPlacil(placiloId, tempmetoda, zaplacilo, zaplacilo)) {
+                return;
+            }
+            nadaljujSPlacilom(placiloId, tempmetoda, nacinNaziv, zaplacilo);
+            return;
+        }
 
         // Za metodo 14 (ali karticno POS placilo):
         // V Delphi: ob metodi 14 se placilo izvede TAKOJ brez odpiranja dialoga za vnos cene (celoten saldo zaplacilo)
@@ -751,29 +777,34 @@ public class PlacilaFragment extends Fragment {
         NacPlacTp np = Globals.getInstance().getPlaciloById(placiloId);
         final String nacinNaziv = (np != null && !np.getNaziv().trim().isEmpty()) ? np.getNaziv() : getPaymentName(placiloId);
 
-        // Preverjanje pravila FiskalnoEnako
-        PlaciloTp firstActive = null;
-        if (currentRacun.getRacPlaci() != null) {
-            for (PlaciloTp pl : currentRacun.getRacPlaci()) {
-                if (pl != null && !pl.isRowDeleted() && pl.getPlaciloId() != 99) {
-                    firstActive = pl;
-                    break;
+        // Preverjanje pravila FiskalnoEnako (Delphi FormKasaMobile.pas:14656 - ne preverjamo za metodo 41, 26 ali PLACILO_ID=99)
+        if (metoda != 41 && metoda != 26 && placiloId != 99) {
+            PlaciloTp firstActive = null;
+            if (currentRacun.getRacPlaci() != null) {
+                for (PlaciloTp pl : currentRacun.getRacPlaci()) {
+                    if (pl != null && !pl.isRowDeleted() && pl.getPlaciloId() != 99) {
+                        int plMet = Globals.getInstance().placilometoda(pl.getPlaciloId());
+                        if (plMet != 41 && plMet != 26) {
+                            firstActive = pl;
+                            break;
+                        }
+                    }
                 }
             }
-        }
-        if (firstActive != null && Globals.getInstance().isFiskalnoEnako()) {
-            boolean existingIsFisk = isPlaciloFiskalno(firstActive.getPlaciloId());
-            boolean newIsFisk = isPlaciloFiskalno(placiloId);
-            if (existingIsFisk != newIsFisk) {
-                String obstojeceIme = getPaymentName(firstActive.getPlaciloId());
-                String tipObstoj = existingIsFisk ? "fiskalno" : "nefiskalno";
-                new androidx.appcompat.app.AlertDialog.Builder(requireContext())
-                        .setTitle("FiskalnoEnako - Omejitev")
-                        .setMessage("Račun že ima " + tipObstoj + " plačilo (" + obstojeceIme + ").\n\n"
-                                + "Zaradi nastavitve FiskalnoEnako je dovoljeno doknjižiti le " + tipObstoj + " plačilo.")
-                        .setPositiveButton("V redu", null)
-                        .show();
-                return;
+            if (firstActive != null && Globals.getInstance().isFiskalnoEnako()) {
+                boolean existingIsFisk = isPlaciloFiskalno(firstActive.getPlaciloId());
+                boolean newIsFisk = isPlaciloFiskalno(placiloId);
+                if (existingIsFisk != newIsFisk) {
+                    String obstojeceIme = getPaymentName(firstActive.getPlaciloId());
+                    String tipObstoj = existingIsFisk ? "fiskalno" : "nefiskalno";
+                    new androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                            .setTitle("FiskalnoEnako - Omejitev")
+                            .setMessage("Račun že ima " + tipObstoj + " plačilo (" + obstojeceIme + ").\n\n"
+                                    + "Zaradi nastavitve FiskalnoEnako je dovoljeno doknjižiti le " + tipObstoj + " plačilo.")
+                            .setPositiveButton("V redu", null)
+                            .show();
+                    return;
+                }
             }
         }
 
@@ -998,6 +1029,9 @@ public class PlacilaFragment extends Fragment {
             PartnerVnosDialog.show(requireContext(), zaplacilo, PlaciloPartnerStoritevId, (partnerId, naziv, naslov, davcna, stNarocilnice, rabat) -> {
                 zakljuciInNatisniPartner(placiloId, nacinNaziv, zaplacilo, partnerId, naziv, naslov, davcna, stNarocilnice, rabat);
             });
+        } else if (metoda == 41) {
+            // Metoda 41: Nivelacija darilni bon (popust na račun v okviru INI tolerance PROCENTNIVELACIJE)
+            izvediPlaciloNivelacija(placiloId, nacinNaziv, zaplacilo, true);
         } else {
             // Metoda 1: gotovina (ali kartica če intent ni vklopljen ali ostale metode)
             zakljuciInNatisniHitroPlacilo(placiloId, nacinNaziv, zaplacilo);
@@ -1457,9 +1491,264 @@ public class PlacilaFragment extends Fragment {
         } else if (tempmetoda == 4 || placiloId == 4) {
             // Dobavnica / Naročilnica / Partner
             showPartnerVnosDialog(placiloId, nacinNaziv, zaplacilo, PlaciloPartnerStoritevId);
+        } else if (tempmetoda == 41) {
+            // Metoda 41: Nivelacija darilni bon (Delphi FormKasaMobile.pas:14340-14388)
+            izvediPlaciloNivelacija(placiloId, nacinNaziv, zaplacilo, false);
         } else {
             addPlacilo(nacinNaziv, placiloId, zaplacilo, null);
         }
+    }
+
+    private static final String OPOMBA_NIVELACIJA = "NIVELACIJA DARILNI BON";
+
+    private boolean jeNivelacijaNaRacunu(RacunTp racun) {
+        if (racun == null || racun.getOpomba() == null) return false;
+        return racun.getOpomba().toUpperCase(Locale.ROOT).contains(OPOMBA_NIVELACIJA);
+    }
+
+    private boolean imaPopustLojalnostNaRacunu(RacunTp racun) {
+        if (racun == null) return false;
+        if (racun.getLojalnostId() != null && racun.getLojalnostId() > 0) return true;
+        if (racun.getRacPozic() != null) {
+            for (PozicijaTp p : racun.getRacPozic()) {
+                if (p == null || p.isRowDeleted()) continue;
+                if (p.getLojalnostPopust() != null && p.getLojalnostPopust().compareTo(BigDecimal.ZERO) > 0) {
+                    return true;
+                }
+                if (p.getZnesekLojalnost() != null && p.getZnesekLojalnost().abs().compareTo(BigDecimal.ZERO) > 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Delphi METODA = 41 (NIVELACIJA DARILNI BON - FormKasaMobile.pas:14340-14388, dlgZnesekPlacilaOk.pas:487-535):
+     * 1. Blokirano ob vklopljenem eDenar.
+     * 2. Na računu mora že obstajati plačilo z metodo 16, 18, 24 ali 25 (vsota teh plačil = ZnesekNivelacije).
+     * 3. Na računu ne sme biti TIP_AKCIJE = 2 ali lojalnostnega popusta.
+     * 4. Preostanek za plačilo (tempPlacilo) ne sme presegati ZnesekNivelacije * (ProcentNivelacije / 100).
+     * 5. Preostanek se pretvori v popust na postavkah (PopustNaRacun), RACGLAVA.ZNESEK se zniža za popust,
+     *    RACGLAVA.OPOMBA postane 'NIVELACIJA DARILNI BON' in račun se shrani na strežnik.
+     */
+    private void izvediPlaciloNivelacija(final int placiloId, final String nacinNaziv, final BigDecimal tempPlacilo, final boolean autoZakljuci) {
+        Globals g = Globals.getInstance();
+        if (currentRacun == null) {
+            Toast.makeText(requireContext(), "Ni odprtega računa!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (g.iseDenar()) {
+            Toast.makeText(requireContext(), "Nivelacija pri sistemu eDenar ni dovoljena!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        final int racId = currentRacun.getRacunId();
+        if (tempPlacilo == null || tempPlacilo.compareTo(BigDecimal.ZERO) <= 0) {
+            Toast.makeText(requireContext(), "Račun je že v celoti pokrit!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        // 1. PreveriInterniPopustNaRacunuAliMetodo za metode 16, 18, 24, 25 in seštej ZnesekNivelacije
+        boolean imaBonMetodo = false;
+        BigDecimal znesekNivelacije = BigDecimal.ZERO;
+        if (currentRacun.getRacPlaci() != null) {
+            for (PlaciloTp pl : currentRacun.getRacPlaci()) {
+                if (pl == null || pl.isRowDeleted() || pl.getPlaciloId() == 99) continue;
+                int met = g.placilometoda(pl.getPlaciloId());
+                if (met == 16 || met == 18 || met == 24 || met == 25) {
+                    imaBonMetodo = true;
+                    BigDecimal amt = (pl.getDelniZnesek() != null && pl.getDelniZnesek().compareTo(BigDecimal.ZERO) != 0)
+                            ? pl.getDelniZnesek()
+                            : (pl.getZnesek() != null ? pl.getZnesek() : BigDecimal.ZERO);
+                    znesekNivelacije = znesekNivelacije.add(amt);
+                }
+            }
+        }
+
+        if (!imaBonMetodo) {
+            g.vpisiKronologijoDebugL1("Napaka NIVELACIJA R:" + racId);
+            new androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                    .setTitle("Nivelacija")
+                    .setMessage("Napaka plačilo ni dovoljeno - niso izpolnjeni pogoji!")
+                    .setPositiveButton("V redu", null)
+                    .show();
+            return;
+        }
+
+        // 2. Kontrola TIP_AKCIJE = 2 ali lojalnostnega popusta na računu
+        if ((currentRacun.getTipAkcije() != null && currentRacun.getTipAkcije() == 2)
+                || imaPopustLojalnostNaRacunu(currentRacun)) {
+            g.vpisiKronologijoDebugL1("Napaka NIVELACIJA (LOJALNOST) R:" + racId);
+            new androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                    .setTitle("Nivelacija")
+                    .setMessage("Napaka niso izpolnjeni pogoji (Akcija ali lojalnost)!")
+                    .setPositiveButton("V redu", null)
+                    .show();
+            return;
+        }
+
+        // 3. Kontrola INI tolerance PROCENTNIVELACIJE: (ZnesekNivelacije * (ProcentNivelacije / 100)) < tempPlacilo
+        BigDecimal procNivelacije = BigDecimal.valueOf(g.getProcentNivelacije());
+        BigDecimal maxToleranca = znesekNivelacije
+                .multiply(procNivelacije)
+                .divide(BigDecimal.valueOf(100), 4, RoundingMode.HALF_UP);
+
+        if (maxToleranca.compareTo(tempPlacilo) < 0) {
+            g.vpisiKronologijoDebugL1("Napaka NIVELACIJA R:" + racId
+                    + " znesek nivelacije: " + tempPlacilo.toPlainString()
+                    + " plačila: " + znesekNivelacije.toPlainString()
+                    + " , procent nivelacije: " + procNivelacije.stripTrailingZeros().toPlainString());
+            new androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                    .setTitle("Nivelacija")
+                    .setMessage(String.format(Locale.getDefault(),
+                            "Napaka znesek presega toleranco !\n\nPreostanek: %.2f €\nMaks. dovoljena nivelacija (%.1f %% od %.2f €): %.2f €",
+                            tempPlacilo, g.getProcentNivelacije(), znesekNivelacije, maxToleranca))
+                    .setPositiveButton("V redu", null)
+                    .show();
+            return;
+        }
+
+        // 4. Izvedba Nivelacije na delovni kopiji (varen rollback ob morebitni napaki SOAP klica)
+        g.vpisiKronologijoDebugL1("NIVELACIJA za znesek: " + tempPlacilo.toPlainString() + " R:" + racId);
+
+        final RacunTp working = currentRacun.deepCopy();
+        if (working.getOriginalObject() == null) {
+            working.setOriginalObject(currentRacun.deepCopy());
+        }
+
+        BigDecimal skupajBruto = BigDecimal.ZERO;
+        if (working.getRacPozic() != null) {
+            for (PozicijaTp p : working.getRacPozic()) {
+                if (p != null && !p.isRowDeleted()) {
+                    BigDecimal pKol = BigDecimal.valueOf(p.getKolicina());
+                    BigDecimal pEp = (p.getEnotaProdajeId() != null && p.getEnotaProdajeId().compareTo(BigDecimal.ZERO) > 0)
+                            ? p.getEnotaProdajeId() : BigDecimal.ONE;
+                    BigDecimal polna = p.getCena().multiply(pKol).multiply(pEp).setScale(2, RoundingMode.HALF_UP);
+                    skupajBruto = skupajBruto.add(polna);
+                }
+            }
+        }
+
+        BigDecimal osnovaZaProcent = g.isPopust99Proporcialno() ? working.getZnesek() : skupajBruto;
+        if (osnovaZaProcent == null || osnovaZaProcent.compareTo(BigDecimal.ZERO) <= 0) {
+            Toast.makeText(requireContext(), "Napaka: osnova računa za nivelacijo je 0!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        BigDecimal pomPopustStatus = tempPlacilo
+                .multiply(BigDecimal.valueOf(100))
+                .divide(osnovaZaProcent, 6, RoundingMode.HALF_UP);
+
+        BigDecimal tempPopust = g.popustNaRacun(working, pomPopustStatus, BigDecimal.ZERO);
+
+        // Odpravi morebitni cent zaokrožitvene razlike na zadnji primerni postavki, da je ZNESEK == PLACANO
+        BigDecimal diff = tempPlacilo.subtract(tempPopust);
+        if (diff.compareTo(BigDecimal.ZERO) != 0
+                && diff.abs().compareTo(new BigDecimal("0.05")) <= 0
+                && working.getRacPozic() != null) {
+            for (int i = working.getRacPozic().size() - 1; i >= 0; i--) {
+                PozicijaTp p = working.getRacPozic().get(i);
+                if (p == null || p.isRowDeleted()) continue;
+                BigDecimal polna = p.getZnesek() != null ? p.getZnesek() : BigDecimal.ZERO;
+                BigDecimal obstPop = p.getZnesekPopust() != null ? p.getZnesekPopust() : BigDecimal.ZERO;
+                BigDecimal novPop = obstPop.add(diff);
+                if (novPop.compareTo(BigDecimal.ZERO) >= 0 && novPop.compareTo(polna) <= 0) {
+                    p.setZnesekPopust(novPop);
+                    if (polna.compareTo(BigDecimal.ZERO) > 0) {
+                        p.setCenaNabavna(novPop.multiply(BigDecimal.valueOf(100)).divide(polna, 2, RoundingMode.HALF_UP));
+                    }
+                    BigDecimal loj = p.getZnesekLojalnost() != null ? p.getZnesekLojalnost().abs() : BigDecimal.ZERO;
+                    BigDecimal neto = polna.subtract(novPop).subtract(loj);
+                    if (p.getStopnjaDavka() > 0 && neto.compareTo(BigDecimal.ZERO) > 0) {
+                        double dp = p.getStopnjaDavka();
+                        p.setZnesekDavka(neto.multiply(BigDecimal.valueOf(dp)).divide(BigDecimal.valueOf(100.0 + dp), 4, RoundingMode.HALF_UP));
+                    } else if (neto.compareTo(BigDecimal.ZERO) <= 0) {
+                        p.setZnesekDavka(BigDecimal.ZERO);
+                    }
+                    tempPopust = tempPopust.add(diff);
+                    working.posodobiZnesekIzNarocila();
+                    working.preracunajVsote();
+                    break;
+                }
+            }
+        }
+
+        if (tempPopust.compareTo(BigDecimal.ZERO) <= 0) {
+            Toast.makeText(requireContext(), "Napaka: znesek izračunane nivelacije je 0!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        working.setOpomba(OPOMBA_NIVELACIJA);
+        if (working.getRacPozic() != null) {
+            for (PozicijaTp p : working.getRacPozic()) {
+                if (p != null) p.setNeNarocaj(true);
+            }
+        }
+        int tocId = (working.getTocilnicaId() != null && working.getTocilnicaId() > 0)
+                ? working.getTocilnicaId()
+                : (g.getTocilnicaId() != null && g.getTocilnicaId() > 0 ? g.getTocilnicaId() : 0);
+        working.setStatus(1);
+        working.setMarker(activeMarker);
+        working.setfPosId(prefs.getfPosId() > 0 ? prefs.getfPosId() : (g.getfPosId() != null && g.getfPosId() > 0 ? g.getfPosId() : 0));
+        working.setfPoslovniProstorId(g.getfPoslovniProstorId() != null && g.getfPoslovniProstorId() > 0 ? g.getfPoslovniProstorId() : 0);
+        working.setTocilnicaId(tocId);
+        if (g.getTekocaOsebaId() > 0) {
+            working.setKasiral(g.getTekocaOsebaId());
+        }
+
+        final BigDecimal koncniPopust = tempPopust;
+        disableEkran("Knjiženje nivelacije (" + String.format(Locale.getDefault(), "%.2f €", koncniPopust) + ") na strežnik...");
+        executor.execute(() -> {
+            try {
+                String serverUrl = prefs.getServerUrl();
+                String token = prefs.getToken();
+                int mobileId = 1;
+                try { mobileId = Integer.parseInt(prefs.getMobileId()); } catch (Exception ignored) {}
+
+                GetRacunRsTp response = RosKasaSoapClient.setRacun(serverUrl, token, mobileId, working);
+                mainHandler.post(() -> {
+                    enableEkran();
+                    if (response != null && response.getRacGlava() != null) {
+                        // Najprej postavi currentRacun na working, da posodobiRacunIzStreznik ohrani znižan ZNESEK
+                        currentRacun = working;
+                        posodobiRacunIzStreznik(response.getRacGlava());
+
+                        if (autoZakljuci) {
+                            handleIzpisRacuna();
+                        } else if (currentRacun.getPlacano().compareTo(currentRacun.getZnesek()) >= 0) {
+                            new androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                                    .setTitle("Račun v celoti plačan (Nivelacija)")
+                                    .setMessage("Nivelacija (" + String.format(Locale.getDefault(), "%.2f €", koncniPopust) + ") uspešno knjižena na strežnik!\nRačun #" + currentRacun.getRacunId() + " je v celoti pokrit.\nŽelite natisniti račun?")
+                                    .setPositiveButton("Zaključi in natisni", (d, w) -> handleIzpisRacuna())
+                                    .setNegativeButton("Ostani na plačilih", null)
+                                    .show();
+                        }
+                    } else {
+                        String fault = (response != null && response.getFault() != null && !response.getFault().isEmpty())
+                                ? response.getFault()
+                                : "Strežnik ni vrnil posodobljenega računa.";
+                        Toast.makeText(requireContext(), "Napaka nivelacije: " + fault, Toast.LENGTH_LONG).show();
+                    }
+                });
+            } catch (VersionConflictException vce) {
+                mainHandler.post(() -> {
+                    enableEkran();
+                    new androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                            .setTitle("Konflikt verzije računa")
+                            .setMessage("Račun je medtem spremenil drug natakar. Podatki se bodo osvežili s strežnika.")
+                            .setPositiveButton("V redu", (dialog, which) -> loadRacunData())
+                            .setCancelable(false)
+                            .show();
+                });
+            } catch (Exception e) {
+                g.vpisiKronologijo("setRacun NIVELACIJA NAPAKA R:" + racId + ": " + e.getMessage());
+                mainHandler.post(() -> {
+                    enableEkran();
+                    Toast.makeText(requireContext(), "Napaka pri knjiženju nivelacije: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
     }
 
     private void showHotelKreditDialog(int placiloId, String nacinNaziv, BigDecimal zaplacilo) {
@@ -2092,10 +2381,15 @@ public class PlacilaFragment extends Fragment {
 
         final int metodaBrisanega = Globals.getInstance().placilometoda(pl.getPlaciloId());
 
+        final boolean pocistiNivelacijo = (metodaBrisanega == 19) || jeNivelacijaNaRacunu(currentRacun);
+
         // Za lokalni račun (RACUN_ID < 0) fizično odstranimo plačilo (brez rowDeleted in brez SOAP klica)
         if (currentRacun.getRacunId() < 0) {
-            if (pl.getPlaciloId() == 99) {
+            if (pl.getPlaciloId() == 99 || pocistiNivelacijo) {
                 Globals.getInstance().brisiPopustNaRacun(currentRacun, pl.getStatus(), pl.getZnesek());
+                if (jeNivelacijaNaRacunu(currentRacun)) {
+                    currentRacun.setOpomba("");
+                }
             }
             if (currentRacun.getRacPlaci() != null) {
                 currentRacun.getRacPlaci().remove(pl);
@@ -2106,6 +2400,17 @@ public class PlacilaFragment extends Fragment {
                         if (p99 != null && p99.getPlaciloId() == 99) {
                             Globals.getInstance().brisiPopustNaRacun(currentRacun, p99.getStatus(), p99.getZnesek());
                             it.remove();
+                        }
+                    }
+                }
+                if ((pl.getPlaciloId() == 99 || pocistiNivelacijo) && currentRacun.getRacPlaci() != null) {
+                    for (PlaciloTp rem99 : currentRacun.getRacPlaci()) {
+                        if (rem99 != null && !rem99.isRowDeleted() && rem99.getPlaciloId() == 99) {
+                            BigDecimal proc = rem99.getStatus();
+                            if (proc != null && proc.compareTo(BigDecimal.ZERO) > 0) {
+                                BigDecimal recalc = Globals.getInstance().popustNaRacun(currentRacun, proc, BigDecimal.ZERO);
+                                rem99.setZnesek(recalc);
+                            }
                         }
                     }
                 }
@@ -2128,6 +2433,8 @@ public class PlacilaFragment extends Fragment {
             return;
         }
 
+        final RacunTp backupPredBrisanjem = currentRacun.deepCopy();
+
         // Zagotovi deep copy v originalObject pred spremembo
         if (currentRacun.getOriginalObject() == null) {
             currentRacun.setOriginalObject(currentRacun.deepCopy());
@@ -2136,9 +2443,12 @@ public class PlacilaFragment extends Fragment {
             pl.setOriginalObject(pl.deepCopy());
         }
 
-        if (pl.getPlaciloId() == 99) {
-            // Razveljavi popust 99 na postavkah računa (Delphi BrisiPopustNaRacun)
+        if (pl.getPlaciloId() == 99 || pocistiNivelacijo) {
+            // Razveljavi popust 99 oz. popust nivelacije na postavkah računa (Delphi DeleteVplacilo + BrisiPopustNaRacun)
             Globals.getInstance().brisiPopustNaRacun(currentRacun, pl.getStatus(), pl.getZnesek());
+            if (jeNivelacijaNaRacunu(currentRacun)) {
+                currentRacun.setOpomba("");
+            }
         }
 
         // Pri brisanju plačila metode 3 (dobavnica/reprezentanca) samodejno izbrišemo še pripadajoči Popust 99
@@ -2164,9 +2474,9 @@ public class PlacilaFragment extends Fragment {
 
         pl.setRowDeleted(true);
 
-        // Če smo izbrisali enega izmed več popustov 99 (npr. 2 akcijska kupona tipa 3),
+        // Če smo izbrisali enega izmed več popustov 99 ali razveljavili nivelacijo ob obstoječem popustu 99,
         // ponovno uveljavimo preostale aktivne popuste 99 na postavkah brez zaokrožitvenega odstopanja
-        if (pl.getPlaciloId() == 99 && currentRacun.getRacPlaci() != null) {
+        if ((pl.getPlaciloId() == 99 || pocistiNivelacijo) && currentRacun.getRacPlaci() != null) {
             for (PlaciloTp rem99 : currentRacun.getRacPlaci()) {
                 if (rem99 != null && !rem99.isRowDeleted() && rem99.getPlaciloId() == 99) {
                     if (rem99.getOriginalObject() == null) {
@@ -2248,11 +2558,8 @@ public class PlacilaFragment extends Fragment {
             } catch (Exception e) {
                 mainHandler.post(() -> {
                     enableEkran();
-                    pl.setRowDeleted(false);
-                    for (PlaciloTp p99 : brisaniPopusti99) {
-                        p99.setRowDeleted(false);
-                    }
-                    currentRacun.preracunajVsote();
+                    currentRacun = backupPredBrisanjem;
+                    Globals.getInstance().setCurrentRacun(currentRacun);
                     populatePlacilaListFromCurrentRacun();
                     Toast.makeText(requireContext(), "Napaka pri brisanju plačila: " + e.getMessage(), Toast.LENGTH_LONG).show();
                 });

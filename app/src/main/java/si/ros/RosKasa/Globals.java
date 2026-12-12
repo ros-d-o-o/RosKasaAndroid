@@ -271,7 +271,7 @@ public class Globals {
     private boolean popust99Proporcialno = false; // Popust 99 od neto zneska (ZNESEK - ZNESEK_POPUST)
     private int placiloHk = 0; // ID plačila za Hotel Kredit kontrolo
     private int bonNivo4Id = 0; // Šifra Nivo 4 artikla za prodajo bonov
-    private double procentNivelacije = 0.0; // Največji dovoljen odstotek nivelacije cene
+    private double procentNivelacije = 30.0; // Največji dovoljen odstotek nivelacije cene (Delphi privzeto 30)
     private int modelCena2 = 1; // Način prikaza artiklov ob aktivni Ceni 2
     private boolean cena2Vikend = false; // Avtomatski preklop na Ceno 2 ob vikendih
     private boolean cena2PreklopOff = false; // Izklop ročnega preklopa na Ceno 2
@@ -1119,7 +1119,12 @@ public class Globals {
         if (kvPairs.containsKey("POPUST99PROPORCIALNO")) this.popust99Proporcialno = "D".equalsIgnoreCase(kvPairs.get("POPUST99PROPORCIALNO"));
         if (kvPairs.containsKey("PLACILOHK")) { try { this.placiloHk = Integer.parseInt(kvPairs.get("PLACILOHK")); } catch (Exception ignored) {} }
         if (kvPairs.containsKey("BONNIVO4ID")) { try { this.bonNivo4Id = Integer.parseInt(kvPairs.get("BONNIVO4ID")); } catch (Exception ignored) {} }
-        if (kvPairs.containsKey("PROCENTNIVELACIJE")) { try { this.procentNivelacije = Double.parseDouble(kvPairs.get("PROCENTNIVELACIJE")); } catch (Exception ignored) {} }
+        if (kvPairs.containsKey("PROCENTNIVELACIJE")) {
+            String pnVal = kvPairs.get("PROCENTNIVELACIJE");
+            if (pnVal != null && !pnVal.trim().isEmpty()) {
+                try { this.procentNivelacije = Double.parseDouble(pnVal.trim().replace(',', '.')); } catch (Exception ignored) {}
+            }
+        }
         if (kvPairs.containsKey("MODELCENA2")) { try { this.modelCena2 = Integer.parseInt(kvPairs.get("MODELCENA2")); } catch (Exception ignored) {} }
         if (kvPairs.containsKey("CENA2VIKEND")) this.cena2Vikend = "D".equalsIgnoreCase(kvPairs.get("CENA2VIKEND"));
         if (kvPairs.containsKey("CENA2PREKLOPOFF")) this.cena2PreklopOff = "D".equalsIgnoreCase(kvPairs.get("CENA2PREKLOPOFF"));

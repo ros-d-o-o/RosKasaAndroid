@@ -97,15 +97,11 @@ public class HotelSobeDialog {
                 Toast.makeText(context, "Soba / gost ima blokado hotel kredit (Blokada HK)!", Toast.LENGTH_SHORT).show();
                 selectedItem[0] = null;
                 btnPotrdi.setEnabled(false);
+                btnPotrdi.setText("Potrdi");
             } else {
                 selectedItem[0] = item;
                 btnPotrdi.setEnabled(true);
-                if (item.getHisCenikAi() > 0) {
-                    btnPotrdi.setText("Potrdi (Skupina: " + item.getImeGosta() + ")");
-                } else {
-                    String guest = (item.getImeGosta() != null && !item.getImeGosta().isEmpty()) ? (" - " + item.getImeGosta()) : "";
-                    btnPotrdi.setText("Potrdi (Soba " + item.getProstorId() + guest + ")");
-                }
+                btnPotrdi.setText("Potrdi");
             }
         });
 

@@ -4603,8 +4603,12 @@ public class RosKasaSoapClient {
         if (racun.getKuponId() != null && !racun.getKuponId().isEmpty()) {
             soap.addProperty("KUPON_ID", racun.getKuponId());
         }
-        if (racun.getOpomba() != null && !racun.getOpomba().isEmpty()) {
-            soap.addProperty("OPOMBA", racun.getOpomba());
+        boolean hasOpombaNow = racun.getOpomba() != null && !racun.getOpomba().isEmpty();
+        boolean hadOpombaOrig = racun.getOriginalObject() != null
+                && racun.getOriginalObject().getOpomba() != null
+                && !racun.getOriginalObject().getOpomba().isEmpty();
+        if (hasOpombaNow || hadOpombaOrig) {
+            soap.addProperty("OPOMBA", racun.getOpomba() != null ? racun.getOpomba() : "");
         }
         if (racun.getPartnerId() != null && racun.getPartnerId() > 0) {
             soap.addProperty("PARTNER_ID", racun.getPartnerId());
