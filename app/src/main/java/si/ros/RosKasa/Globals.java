@@ -299,7 +299,7 @@ public class Globals {
     private boolean threadVse = false; // Izvajanje vseh glavnih operacij v ločenih nitih
     private boolean threadStorno = false; // Izvajanje storna v ločeni niti (thread)
     private boolean threadT = false; // Splošni vklop pomožnih niti (ThreadT)
-    private boolean obracunDovoljen = false; // Dovoli zagon obračuna na blagajni (privzeto false, vklopi OBRACUNDOVOLJEN=D)
+    private boolean obracunDovoljen = true; // Dovoli zagon obračuna na blagajni (Delphi Globals.pas:357 privzeto True; izklopi le OBRACUNDOVOLJEN=N)
     private double turBoniMinZnesek = 0.0; // Minimalni znesek za koriščenje turističnega bona
     private boolean bazenCenaSerijskeKarteCenik = false; // Cena serijske bazenske karte iz cenika
     private boolean cena2Aktivna = false;
@@ -823,6 +823,14 @@ public class Globals {
         if (setup.getOsebe() != null && !setup.getOsebe().isEmpty()) {
             this.cachedOsebje.clear();
             this.cachedOsebje.addAll(setup.getOsebe());
+            if (this.tekocaOseba != null && this.tekocaOsebaId > 0) {
+                for (OsebaTp o : this.cachedOsebje) {
+                    if (o != null && o.getOsebaId() == this.tekocaOsebaId) {
+                        this.tekocaOseba = o;
+                        break;
+                    }
+                }
+            }
         }
 
         if (setup.getPrioriteteProjektov() != null && !setup.getPrioriteteProjektov().isEmpty()) {
@@ -843,8 +851,10 @@ public class Globals {
         }
 
         // Pred zaporednim branjem MOBINI0 (mobile_setup_id=0) -> MOBINI (aktivni mobile_setup) -> MOBINI2 (mobile)
-        // ponastavi privzete vrednosti obračuna na false
-        this.obracunDovoljen = false;
+        // ponastavi privzete vrednosti po Delphi Globals.pas:
+        // - ObracunDovoljen = True (ni obvezen v MOBINI; izklopi ga šele OBRACUNDOVOLJEN=N)
+        // - ObracunAndroid  = False (na Androidu privzeto izklopljen; vklopi ga šele OBRACUNANDROID=D)
+        this.obracunDovoljen = true;
         this.obracunAndroid = false;
         this.obracunBrezIzpisa = false;
 
@@ -1845,17 +1855,7 @@ public class Globals {
     public boolean isCena2Aktivna() { return cena2Aktivna; }
     public void setCena2Aktivna(boolean cena2Aktivna) { this.cena2Aktivna = cena2Aktivna; }
     public synchronized boolean isLahkoPreklopiCenik() {
-        if (isDovoljeno(si.ros.RosKasa.models.PraviceConsts.SLahkoPreklopiCenik)) {
-            return true;
-        }
-        boolean hasPrioriteta = false;
-        for (si.ros.RosKasa.models.PrioritetaProjektaTp p : cachedPrioritete) {
-            if (p != null && isPravicaCaptionMatch(si.ros.RosKasa.models.PraviceConsts.SLahkoPreklopiCenik, p.getCaption())) {
-                hasPrioriteta = true;
-                break;
-            }
-        }
-        return !hasPrioriteta;
+        return isDovoljeno(si.ros.RosKasa.models.PraviceConsts.SLahkoPreklopiCenik);
     }
     public boolean isCena2PreklopOff() { return cena2PreklopOff; }
     public boolean isOdpriVseRacune() { return odpriVseRacune; }
@@ -3120,6 +3120,17 @@ public class Globals {
     }
 
     /**
+     * Izračuna začetni datum/uro za omejitev vidnosti izpisanih računov v minutah
+     * (Delphi FormKasaMobile.pas:21794: IncMinute(Now, -IzpisaniVidniDo) za natakarje brez SVidiVseRacune).
+     */
+    public String calculateOdDatumMinut(int minutNazaj) {
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.add(java.util.Calendar.MINUTE, -Math.max(1, minutNazaj));
+        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.getDefault());
+        return sdf.format(cal.getTime());
+    }
+
+    /**
      * Enotna uskladitev vrnjenega računa s strežnika (setRacun / getRacun / akcijaSetLojalnost)
      * z lokalnim stanjem pred klicem:
      * - ohrani RACPOZIC / RACPLACI / PLACANO / FISKALIZACIJA, če jih strežnik ni vrnil,
@@ -3320,6 +3331,14 @@ public class Globals {
         if (osebe != null) {
             this.cachedOsebje.clear();
             this.cachedOsebje.addAll(osebe);
+            if (this.tekocaOseba != null && this.tekocaOsebaId > 0) {
+                for (OsebaTp o : this.cachedOsebje) {
+                    if (o != null && o.getOsebaId() == this.tekocaOsebaId) {
+                        this.tekocaOseba = o;
+                        break;
+                    }
+                }
+            }
         }
         if (prioritete != null) {
             this.cachedPrioritete.clear();
@@ -3354,7 +3373,10 @@ public class Globals {
     }
 
     public synchronized int getVlogaOsebe() {
-        return vlogaOsebe;
+        if (isDovoljeno(si.ros.RosKasa.models.PraviceConsts.SVidiVseRacune) || odpriVseRacune) {
+            return Math.max(4, vlogaOsebe);
+        }
+        return Math.min(3, vlogaOsebe);
     }
 
     public synchronized int getMaxPopOseba() {
@@ -3441,29 +3463,59 @@ public class Globals {
         return n1.equalsIgnoreCase(n2);
     }
 
+    /**
+     * Centralno preverjanje projektnih prioritet osebe (100-% usklajeno z Delphi TdmGisOrder.OsebiDovoljeno,
+     * glej tudi docs/01_NAVODILA_INSTALACIJA.md, poglavji 5 in 6, ter PraviceConsts.java).
+     *
+     * PRAVILA PREVERJANJA PRIORITET IN PRIVILEGIJEV V ROSKASA:
+     * 1. Brez XXL / ADMIN obvoda:
+     *    Polje OSEBJE.PRIVILEGIJI ("XXL") ali ODDELEK ("ADMIN") NE zaobide tabele prioritet.
+     *    Vsaka pravica (vključno z negativnimi omejitvami poz=24 in poz=28) se bere izključno iz
+     *    PRIORITETE_PROJEKTOV (1-based POZICIJA_ID) -> OsebaTp.getPravice().charAt(pozicijaId - 1) == '1'.
+     * 2. OSEBJE.PRIORITETA -> getMaxPopOseba() (0..100 %):
+     *    Najvišji dovoljeni % ročnega popusta operaterja (Popust99Dialog v NarocilaFragment/PlacilaFragment
+     *    in % popusta na postavki v RacpozicEditDialog). Vrednost 0 pomeni 0 % (ročni popust ni dovoljen).
+     * 3. VlogaOsebe -> getVlogaOsebe():
+     *    Nivo >= 4 se prizna le, če ima oseba dejansko pravico SVidiVseRacune (poz=4) ali VIDNIVSIRACUNI=D.
+     * 4. Hierarhija branja MOBINI (loadFromMobileSetup + RosKasaSoapClient.getAppConfig):
+     *    1) MOBINI0 = MOBILE_SETUP.MOBINI za MOBILE_SETUP_ID = 0 (<MOBINI0> oz. getAppConfig(0, token)),
+     *    2) MOBINI  = MOBILE_SETUP.MOBINI za aktivni MOBILE_SETUP,
+     *    3) MOBINI2 = MOBILE.MOBINI za konkretni MOBILE_ID (npr. mobile_id = 6).
+     *    Prazne vrednosti ("vrednost": "") se preskočijo in nikoli ne prepišejo predhodnega nivoja.
+     *
+     * REFERENČNA MAPA AKTIVNIH PRIORITET (PRIORITETE_PROJEKTOV, PROJEKT_ID = 5):
+     * - poz=1  SLahkoStorniraRacun              -> RacuniFragment (storno zaključenega računa STATUS=2/4)
+     * - poz=2  SLahkoStorniraPozicijoRacuna     -> nadomeščena s poz=9 (neoddane pozicije POZICIJA_ID<=0 lahko briše vsak)
+     * - poz=3  SLahkoBrisePozicijePlacil        -> PlacilaFragment (btnBrisanje plačil/popustov)
+     * - poz=4  SVidiVseRacune                   -> MizeFragment, NarocilaFragment, RacuniFragment (vsi računi 1/2/4, brez IZPISANIVIDNIDO v min, vsi Obračunani)
+     * - poz=5  SLahkoPonovnoIzpiseRacun         -> RacuniFragment (ponovni izpis kopije STATUS>=2 nad MAXIZPISOVRACUNA, lastni Obračunani)
+     * - poz=6  SLahkoPozeneObracun              -> RacuniFragment.izvediObracun (+ OBRACUNANDROID=D na Androidu; OBRACUNDOVOLJEN privzeto true, izklopi le =N)
+     * - poz=7  SLahkoPreklopiCenik              -> Globals.isLahkoPreklopiCenik, NarocilaFragment (btnPreklopiCenik Cena 1/2)
+     * - poz=8  SIzvedeKompletenFinancniPregled  -> RacuniFragment.izvediPrintInkaso (celotni inkaso obrata, osebaId=0)
+     * - poz=9  SStorniraPoslanoNarocilo         -> Globals.isStornoPoslanegaNarocilaDovoljen, NarocilaFragment, RacpozicEditDialog (briši / -1 / manjša kol.), RacuniFragment (+ OVERRIDESTORNOPOSLAN=D)
+     * - poz=15 SIzvedeFinancniPregled           -> RacuniFragment.izvediPrintInkaso (lastni inkaso operaterja)
+     * - poz=20 SLahkoDelaSKaso                  -> LoginFragment.potrdiPrijavoOsebe (obvezna pravica za PIN/NFC prijavo)
+     * - poz=24 SpreprecimEditStornoPozicij      -> RacuniFragment / NarocilaFragment (omejitev: nov račun iz storna zaklenjen z UREJAMSTORNO=0)
+     * - poz=28 SPreprecimOdpiranjeCenika        -> NarocilaFragment (omejitev: blokira preklop btnCenikTipke na prosti seznam cenika)
+     * - poz=29 SUporabaCRMSistema               -> PlacilaFragment (btnCrm skupaj s CRMAKTIVEN=D)
+     * - poz=30 SVidiVsaNarocila                 -> MizeFragment, RacuniFragment (vsa odprta naročila STATUS=1), NarocilaFragment (vnos cene pri -1/-2)
+     * - Ostale pozicije (10..14, 16..19, 21..23, 25..27) so rezervirane za stacionarno blagajno / BackOffice / VKR.
+     */
     public synchronized boolean osebiDovoljeno(int osebaId, String pravicaCaption) {
         if (pravicaCaption == null || pravicaCaption.trim().isEmpty()) return false;
         OsebaTp oseba = null;
-        if (tekocaOseba != null && tekocaOseba.getOsebaId() == osebaId) {
-            oseba = tekocaOseba;
-        } else {
-            for (OsebaTp o : cachedOsebje) {
-                if (o.getOsebaId() == osebaId) {
-                    oseba = o;
-                    break;
-                }
+        for (OsebaTp o : cachedOsebje) {
+            if (o != null && o.getOsebaId() == osebaId) {
+                oseba = o;
+                break;
             }
+        }
+        if (oseba == null && tekocaOseba != null && tekocaOseba.getOsebaId() == osebaId) {
+            oseba = tekocaOseba;
         }
         if (oseba == null) return false;
 
-        // Admin ima vse pravice (razen restriktivnih omejitev kot je SpreprecimEditStornoPozicij, ki zahtevajo eksplicitno nastavitev bita)
-        if (!isPravicaCaptionMatch(si.ros.RosKasa.models.PraviceConsts.SpreprecimEditStornoPozicij, pravicaCaption)) {
-            if ("XXL".equalsIgnoreCase(oseba.getPrivilegiji()) || "ADMIN".equalsIgnoreCase(oseba.getOddelek())) {
-                return true;
-            }
-        }
-
-        // Poišči POZICIJA_ID v PRIORITETE_PROJEKTOV
+        // Strogo preverjanje v PRIORITETE_PROJEKTOV + OsebaTp.Pravice (100-% enako kot Delphi TdmGisOrder.OsebiDovoljeno, brez XXL obvoda)
         int pozicijaId = -1;
         for (PrioritetaProjektaTp p : cachedPrioritete) {
             if (p != null && p.getCaption() != null && isPravicaCaptionMatch(pravicaCaption, p.getCaption())) {

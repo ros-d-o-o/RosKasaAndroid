@@ -415,8 +415,11 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
      */
     private void izvediIskanjeObracunanegaRacuna() {
         if (getContext() == null) return;
-        if (!Globals.getInstance().isDovoljeno(PraviceConsts.SLahkoPonovnoIzpiseRacun)) {
-            Toast.makeText(requireContext(), "Ni pravic za ponoven izpis računa!", Toast.LENGTH_LONG).show();
+        Globals gCheck = Globals.getInstance();
+        if (!gCheck.isDovoljeno(PraviceConsts.SVidiVseRacune)
+                && !gCheck.isDovoljeno(PraviceConsts.SLahkoPonovnoIzpiseRacun)
+                && !gCheck.isOdpriVseRacune()) {
+            Toast.makeText(requireContext(), "Nimate pravice za pregled obračunanih računov!", Toast.LENGTH_LONG).show();
             return;
         }
 
@@ -468,6 +471,13 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                                 if (binding != null) binding.pbLoading.setVisibility(View.GONE);
                                 if (getContext() == null) return;
                                 if (r != null && r.getRacunId() > 0) {
+                                    boolean vidiVseRac = g.isDovoljeno(PraviceConsts.SVidiVseRacune) || g.isOdpriVseRacune();
+                                    if (!vidiVseRac && r.getKasiral() > 0 && r.getKasiral() != g.getTekocaOsebaId()) {
+                                        Toast.makeText(requireContext(),
+                                                "Nimate pravice za vpogled v račune drugih natakarjev!",
+                                                Toast.LENGTH_LONG).show();
+                                        return;
+                                    }
                                     RacunSeznamItem foundItem = new RacunSeznamItem(
                                             r.getRacunId(),
                                             r.getKasiral(),
@@ -584,11 +594,12 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
     }
 
     private String calculateOdDatum() {
-        int dniNazaj = 3;
-        if (currentStatusFilter == 2 && Globals.getInstance().getIzpisaniVidniDo() > 0) {
-            dniNazaj = Globals.getInstance().getIzpisaniVidniDo();
+        Globals g = Globals.getInstance();
+        boolean vidiVseIzpisane = g.isDovoljeno(PraviceConsts.SVidiVseRacune) || g.isOdpriVseRacune();
+        if (currentStatusFilter == 2 && g.getIzpisaniVidniDo() > 0 && !vidiVseIzpisane) {
+            return g.calculateOdDatumMinut(g.getIzpisaniVidniDo());
         }
-        return Globals.getInstance().calculateOdDatum(dniNazaj);
+        return g.calculateOdDatum(3);
     }
 
     private void loadRacuniFromApi() {
@@ -2115,9 +2126,9 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
     private void izvediObracun() {
         Globals g = Globals.getInstance();
         if (!g.isObracunDovoljen() || !g.isDovoljeno(PraviceConsts.SLahkoPozeneObracun)) {
-            String razlog = !g.isObracunDovoljen()
-                    ? "Obračun blagajne ni dovoljen v nastavitvah (OBRACUNDOVOLJEN)!"
-                    : "Nimate pravice za izvedbo obračuna (Lahko požene obračun)!";
+            String razlog = !g.isDovoljeno(PraviceConsts.SLahkoPozeneObracun)
+                    ? "Nimate pravice za izvedbo obračuna (Lahko požene obračun)!"
+                    : "Obračun blagajne ni dovoljen v nastavitvah (OBRACUNDOVOLJEN)!";
             Toast.makeText(requireContext(), razlog, Toast.LENGTH_LONG).show();
             return;
         }

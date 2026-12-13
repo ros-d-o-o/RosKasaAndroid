@@ -1741,6 +1741,10 @@ public class NarocilaFragment extends Fragment {
                 displayQuickKeysForGroup(1);
                 // [DEBUG-TOAST] Toast.makeText(requireContext(), "Prikaz: Hitre tipke (Skupina 1)", Toast.LENGTH_SHORT).show();
             } else {
+                if (Globals.getInstance().isDovoljeno(si.ros.RosKasa.models.PraviceConsts.SPreprecimOdpiranjeCenika)) {
+                    Toast.makeText(requireContext(), "Odpiranje seznama cenika ni dovoljeno!", Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 binding.rvQuickKeys.setVisibility(View.GONE);
                 binding.llCenikContainer.setVisibility(View.VISIBLE);
                 binding.etSearchCenik.requestFocus();
@@ -2185,6 +2189,10 @@ public class NarocilaFragment extends Fragment {
                 }
             });
         } else {
+            if (Globals.getInstance().getMaxPopOseba() <= 0) {
+                Toast.makeText(requireContext(), "Nimate pravice za dodeljevanje ročnega popusta (maks. popust = 0%)!", Toast.LENGTH_LONG).show();
+                return;
+            }
             if (preveriPopustNaRacunu()) {
                 Toast.makeText(requireContext(), "Popust je že na računu!", Toast.LENGTH_SHORT).show();
                 return;

@@ -2682,6 +2682,11 @@ public class PlacilaFragment extends Fragment {
             return;
         }
 
+        if (Globals.getInstance().getMaxPopOseba() <= 0) {
+            Toast.makeText(requireContext(), "Nimate pravice za dodeljevanje ročnega popusta (maks. popust = 0%)!", Toast.LENGTH_LONG).show();
+            return;
+        }
+
         Popust99Dialog.show(requireContext(), znesekRacuna, new Popust99Dialog.OnPopustAppliedListener() {
             @Override
             public void onPopustApplied(BigDecimal procent, BigDecimal znesek) {
