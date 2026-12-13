@@ -301,6 +301,7 @@ public class RacunPrintBuilder {
 
         BigDecimal skupajZnesek = BigDecimal.ZERO;
         BigDecimal skupajPopust = BigDecimal.ZERO;
+        BigDecimal skupajPozicPopust = BigDecimal.ZERO;
 
         Map<Double, DavcnaPostavka> davkiMap = new LinkedHashMap<>();
 
@@ -350,6 +351,7 @@ public class RacunPrintBuilder {
 
                     BigDecimal pZnesek = BigDecimal.ZERO;
                     BigDecimal pPopust = BigDecimal.ZERO;
+                    BigDecimal pSamoPozicPopust = BigDecimal.ZERO;
 
                     for (PozicijaTp comp : racun.getRacPozic()) {
                         if (comp != null && !comp.isRowDeleted() && comp.getPaketDistinct() != null && comp.getPaketDistinct() == pDist) {
@@ -357,7 +359,9 @@ public class RacunPrintBuilder {
                                 pZnesek = pZnesek.add(comp.getZnesek());
                             }
                             if (comp.getZnesekPopust() != null && comp.getZnesekPopust().abs().compareTo(BigDecimal.ZERO) > 0) {
-                                pPopust = pPopust.add(comp.getZnesekPopust().abs());
+                                BigDecimal cp = comp.getZnesekPopust().abs();
+                                pPopust = pPopust.add(cp);
+                                pSamoPozicPopust = pSamoPozicPopust.add(cp);
                             }
                             if (comp.getZnesekLojalnost() != null && comp.getZnesekLojalnost().abs().compareTo(BigDecimal.ZERO) > 0) {
                                 pPopust = pPopust.add(comp.getZnesekLojalnost().abs());
@@ -379,6 +383,7 @@ public class RacunPrintBuilder {
 
                     if (pPopust.compareTo(BigDecimal.ZERO) > 0) {
                         skupajPopust = skupajPopust.add(pPopust);
+                        skupajPozicPopust = skupajPozicPopust.add(pSamoPozicPopust);
                         writeLine(preview, printStream, "   Popust: -" + formatCurrency(pPopust), false, false, globals);
                     }
                     skupajZnesek = skupajZnesek.add(pZnesek);
@@ -410,10 +415,12 @@ public class RacunPrintBuilder {
                     String rowLine = formatPositionRow(ep, kol, cena, zn, width);
                     writeLine(preview, printStream, rowLine, false, false, globals);
 
-                    BigDecimal pop = (poz.getZnesekPopust() != null ? poz.getZnesekPopust().abs() : BigDecimal.ZERO)
-                            .add(poz.getZnesekLojalnost() != null ? poz.getZnesekLojalnost().abs() : BigDecimal.ZERO);
+                    BigDecimal samoPozPop = poz.getZnesekPopust() != null ? poz.getZnesekPopust().abs() : BigDecimal.ZERO;
+                    BigDecimal samoLojPop = poz.getZnesekLojalnost() != null ? poz.getZnesekLojalnost().abs() : BigDecimal.ZERO;
+                    BigDecimal pop = samoPozPop.add(samoLojPop);
                     if (pop.compareTo(BigDecimal.ZERO) > 0) {
                         skupajPopust = skupajPopust.add(pop);
+                        skupajPozicPopust = skupajPozicPopust.add(samoPozPop);
                         writeLine(preview, printStream, "   Popust: -" + formatCurrency(pop), false, false, globals);
                     }
 
@@ -422,8 +429,11 @@ public class RacunPrintBuilder {
             }
         }
 
-        // Dodaj popust iz plačila 99, če obstaja
-        if (racun.getRacPlaci() != null) {
+        // Skladno z Delphi PrintAll.pas in Globals.izracunajSkupniPopustRacuna:
+        // Popust 99 (ročni popust 99, popust kupon TIP 3, metoda 26, rabat) je ŽE razporejen v RACPOZIC.ZNESEK_POPUST!
+        // Zapis PLACILO_ID = 99 v RACPLACI uporabimo zgolj kot fallback, če na postavkah ZNESEK_POPUST ni bil podan
+        // (nikoli ga ne prištevamo dvojno k že seštetemu skupajPozicPopust!).
+        if (skupajPozicPopust.compareTo(BigDecimal.ZERO) == 0 && racun.getRacPlaci() != null) {
             for (PlaciloTp pl : racun.getRacPlaci()) {
                 if (pl != null && !pl.isRowDeleted() && pl.getPlaciloId() == 99) {
                     BigDecimal p99 = (pl.getZnesek() != null && pl.getZnesek().compareTo(BigDecimal.ZERO) != 0)

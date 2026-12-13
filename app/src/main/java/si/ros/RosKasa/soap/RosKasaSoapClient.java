@@ -2630,35 +2630,9 @@ public class RosKasaSoapClient {
                     if (o instanceof SoapObject) resObj = (SoapObject) o;
                 }
                 if (resObj != null) {
-                    AkcijaTp a = new AkcijaTp();
-                    a.setAkcijaId(akcijaId);
-                    String naz = getPropertyStringSafe(resObj, "NAZIV");
-                    if (naz != null) a.setNaziv(naz.trim());
-                    String tipNaz = getPropertyStringSafe(resObj, "TIP_NAZIV");
-                    if (tipNaz != null) a.setTipNaziv(tipNaz.trim());
-                    String tipAkcStr = getPropertyStringSafe(resObj, "TIP_AKCIJE");
-                    if (tipAkcStr != null) {
-                        try { a.setTipAkcije(Integer.parseInt(tipAkcStr.trim())); } catch (Exception ignored) {}
-                    }
-                    String placIdStr = getPropertyStringSafe(resObj, "PLACILO_ID");
-                    if (placIdStr != null) {
-                        try { a.setPlaciloId(Integer.parseInt(placIdStr.trim())); } catch (Exception ignored) {}
-                    }
-                    String partIdStr = getPropertyStringSafe(resObj, "PARTNER_ID_ZAPLACILO");
-                    if (partIdStr != null) {
-                        try { a.setPartnerIdZaPlacilo(Integer.parseInt(partIdStr.trim())); } catch (Exception ignored) {}
-                    }
-                    String popProcStr = getPropertyStringSafe(resObj, "POPUST_PROC");
-                    if (popProcStr != null && !popProcStr.trim().isEmpty()) {
-                        try { a.setPopustProc(new BigDecimal(popProcStr.replace(",", ".").trim())); } catch (Exception ignored) {}
-                    }
-                    String popZnStr = getPropertyStringSafe(resObj, "POPUST_ZNESEK");
-                    if (popZnStr != null && !popZnStr.trim().isEmpty()) {
-                        try { a.setPopustZnesek(new BigDecimal(popZnStr.replace(",", ".").trim())); } catch (Exception ignored) {}
-                    }
-                    String minVrStr = getPropertyStringSafe(resObj, "MIN_VREDNOST_RACUNA");
-                    if (minVrStr != null && !minVrStr.trim().isEmpty()) {
-                        try { a.setMinVrednostRacuna(new BigDecimal(minVrStr.replace(",", ".").trim())); } catch (Exception ignored) {}
+                    AkcijaTp a = parseAkcijaTp(resObj);
+                    if (a.getAkcijaId() <= 0) {
+                        a.setAkcijaId(akcijaId);
                     }
                     String succMsg = methodName + " uspeh za akcijaId=" + akcijaId + ": " + a.getNaziv();
                     Log.d(TAG, succMsg);
@@ -4301,27 +4275,8 @@ public class RosKasaSoapClient {
                 if (rgObj instanceof SoapObject && ((SoapObject) rgObj).getPropertyCount() > 0) {
                     RacunTp returnedRacun = parseRacunTp((SoapObject) rgObj);
                     if (returnedRacun != null && returnedRacun.getRacunId() != 0) {
-                        RacunTp origSnap = returnedRacun.deepCopy();
-                        origSnap.setOriginalObject(null);
-                        returnedRacun.setOriginalObject(origSnap);
-                        if (returnedRacun.getRacPozic() != null) {
-                            for (PozicijaTp p : returnedRacun.getRacPozic()) {
-                                if (p != null) {
-                                    PozicijaTp pSnap = p.deepCopy();
-                                    pSnap.setOriginalObject(null);
-                                    p.setOriginalObject(pSnap);
-                                }
-                            }
-                        }
-                        if (returnedRacun.getRacPlaci() != null) {
-                            for (PlaciloTp pl : returnedRacun.getRacPlaci()) {
-                                if (pl != null) {
-                                    PlaciloTp plSnap = pl.deepCopy();
-                                    plSnap.setOriginalObject(null);
-                                    pl.setOriginalObject(plSnap);
-                                }
-                            }
-                        }
+                        // Enotna uskladitev vrnjenega računa (ohrani RACPLACI.ZNESEK za PLACILO_ID=99, nazive in enonivojski __OriginalObject)
+                        returnedRacun = Globals.getInstance().uskladiVrnjenRacun(returnedRacun, racun, true);
                         result.setRacGlava(returnedRacun);
                     }
                 }
@@ -4493,7 +4448,7 @@ public class RosKasaSoapClient {
                     PlaciloTp pl = racun.getRacPlaci().get(i);
                     if (pl != null) {
                         int defaultPlId = (pl.getPozicijaId() != 0) ? pl.getPozicijaId() : (negPlId--);
-                        racPlaciSoap.addProperty("PlaciloTp", buildSoapPlaciloTp(pl, racunId, defaultPlId, depth));
+                        racPlaciSoap.addProperty("PlaciloTp", buildSoapPlaciloTp(pl, racun, racunId, defaultPlId, depth));
                     }
                 }
             }
@@ -4757,24 +4712,9 @@ public class RosKasaSoapClient {
         return soap;
     }
 
-    private static SoapObject buildSoapPlaciloTp(PlaciloTp pl, int parentRacunId, int defaultPlId, int depth) {
+    private static SoapObject buildSoapPlaciloTp(PlaciloTp pl, RacunTp parentRacun, int parentRacunId, int defaultPlId, int depth) {
         SoapObject soap = new SoapObject(NAMESPACE, "PlaciloTp");
 
-        // 0a. AKCIJA_ID (1. polje v WSDL PlaciloTp)
-        if (pl.getAkcijaId() != null && pl.getAkcijaId() != 0) {
-            soap.addProperty("AKCIJA_ID", pl.getAkcijaId());
-        }
-
-        // 0b. A_VRSTA_STROSKA: Worldline SixTap WPI_SESSION_ID (GUID)
-        if (pl.getWpiSessionId() != null && !pl.getWpiSessionId().trim().isEmpty()) {
-            soap.addProperty("A_VRSTA_STROSKA", pl.getWpiSessionId().trim());
-        }
-
-        // 1. DATUM: yyyy-MM-ddT00:00:00Z (lokalni datum naprave)
-        SimpleDateFormat sdfDate = new SimpleDateFormat("yyyy-MM-dd'T'00:00:00'Z'", Locale.US);
-        soap.addProperty("DATUM", sdfDate.format(new Date()));
-
-        // 6. PLACILO_ID: šifra načina plačila (1=Gotovina, 2=Kreditna POS, itd.)
         int placiloId = pl.getPlaciloId();
         if (placiloId <= 0 && pl.getVrstaReklame() != null && pl.getVrstaReklame() > 0) {
             placiloId = pl.getVrstaReklame();
@@ -4783,7 +4723,32 @@ public class RosKasaSoapClient {
             placiloId = 1;
         }
 
-        // 2. DELNI_ZNESEK (Za Popust 99 je delni_znesek vedno 0, za ostala plačila pa je tukaj znesek)
+        // Strogo zaporedje elementov po WSDL shemi PlaciloTp (RosKasa_ceniki_wsdl.wsdl:1138-1178):
+        // 1. AKCIJA_ID
+        if (pl.getAkcijaId() != null && pl.getAkcijaId() != 0) {
+            soap.addProperty("AKCIJA_ID", pl.getAkcijaId());
+        }
+
+        // 2. A_VRSTA_STROSKA (Worldline SixTap WPI_SESSION_ID)
+        if (pl.getWpiSessionId() != null && !pl.getWpiSessionId().trim().isEmpty()) {
+            soap.addProperty("A_VRSTA_STROSKA", pl.getWpiSessionId().trim());
+        }
+
+        // 3. BON_ID (npr. 'POPUST' za metodo 26 ali šifra darilnega bona)
+        if (pl.getBonId() != null && !pl.getBonId().trim().isEmpty()) {
+            soap.addProperty("BON_ID", pl.getBonId().trim());
+        }
+
+        // 4. DATUM: yyyy-MM-ddT00:00:00Z (lokalni datum naprave)
+        SimpleDateFormat sdfDate = new SimpleDateFormat("yyyy-MM-dd'T'00:00:00'Z'", Locale.US);
+        soap.addProperty("DATUM", sdfDate.format(new Date()));
+
+        // 5. DAVCNAST (v WSDL neposredno za DATUM in pred DELNI_ZNESEK)
+        if (pl.getDavcnaSt() != null && !pl.getDavcnaSt().trim().isEmpty()) {
+            soap.addProperty("DAVCNAST", pl.getDavcnaSt().trim());
+        }
+
+        // 6. DELNI_ZNESEK (Za Popust 99 je DELNI_ZNESEK vedno 0, za ostala plačila pa znesek plačila)
         BigDecimal delniZn = (placiloId == 99)
                 ? BigDecimal.ZERO
                 : (pl.getDelniZnesek() != null && pl.getDelniZnesek().compareTo(BigDecimal.ZERO) != 0
@@ -4791,29 +4756,25 @@ public class RosKasaSoapClient {
                     : (pl.getZnesek() != null ? pl.getZnesek() : BigDecimal.ZERO));
         soap.addProperty("DELNI_ZNESEK", delniZn.toPlainString());
 
-        // 3. GOST_PRIJAVA_ID
+        // 7. GOST_PRIJAVA_ID
         int prijavaId = pl.getGostPrijavaId() != null ? pl.getGostPrijavaId() : 0;
         soap.addProperty("GOST_PRIJAVA_ID", prijavaId);
 
-        // 3b. HIS_CENIK_AI (skupine v HIS)
-        if (pl.getHisCenikAi() != null && pl.getHisCenikAi() > 0) {
-            soap.addProperty("HIS_CENIK_AI", pl.getHisCenikAi());
-        }
-
-        // 4. KUPEC_ID
+        // 8. KUPEC_ID
         int kupecId = pl.getKupecId() != null ? pl.getKupecId() : 0;
         soap.addProperty("KUPEC_ID", kupecId);
 
-        // 4b. KUPON_ID (v WSDL neposredno za KUPEC_ID in pred M_REF)
+        // 9. KUPON_ID (neposredno za KUPEC_ID in pred M_REF)
         if (pl.getKuponId() != null && !pl.getKuponId().trim().isEmpty()) {
             soap.addProperty("KUPON_ID", pl.getKuponId().trim());
         }
 
-        // M_REF (v WSDL je M_REF pred NASLOV_PARTNER, NAZIV_PARTNER, PARTNER_ID)
+        // 10. M_REF (pred NASLOV_PARTNER, NAZIV_PARTNER, PARTNER_ID)
         if (pl.getMRef() != null && !pl.getMRef().trim().isEmpty()) {
             soap.addProperty("M_REF", pl.getMRef().trim());
         }
 
+        // 11..13. NASLOV_PARTNER, NAZIV_PARTNER, PARTNER_ID
         if (pl.getNaslovPartner() != null && !pl.getNaslovPartner().trim().isEmpty()) {
             soap.addProperty("NASLOV_PARTNER", pl.getNaslovPartner().trim());
         }
@@ -4824,78 +4785,98 @@ public class RosKasaSoapClient {
             soap.addProperty("PARTNER_ID", pl.getPartnerId());
         }
 
-        if (pl.getDavcnaSt() != null && !pl.getDavcnaSt().trim().isEmpty()) {
-            soap.addProperty("DAVCNAST", pl.getDavcnaSt().trim());
-        }
-
+        // 14. PLACILO_ID
         soap.addProperty("PLACILO_ID", placiloId);
 
-        // 7. POZICIJA_ID: zaporedna številka pozicije plačila (-1, -2, ...)
+        // 15. POZICIJA_ID
         int pozId = pl.getPozicijaId() != 0 ? pl.getPozicijaId() : defaultPlId;
         soap.addProperty("POZICIJA_ID", pozId);
 
-        // 8. RACUN_ID
+        // 16. RACUN_ID
         int rId = pl.getRacunId() != 0 ? pl.getRacunId() : parentRacunId;
         if (rId == 0) rId = -1;
         soap.addProperty("RACUN_ID", rId);
 
-        // 9. RowDeleted
+        // 17. RowDeleted
         soap.addProperty("RowDeleted", pl.isRowDeleted());
 
-        // 10. STATUS
+        // 18. STATUS
         soap.addProperty("STATUS", pl.getStatus() != null ? pl.getStatus().toPlainString() : "0");
 
-        // 11. ST_KARTICE: Uporabnik potrdil - ST_KARTICE se NE polni v RACPLACI!
-
-
-        // 12. ST_NAROCILNICE
+        // 19. ST_NAROCILNICE (ST_KARTICE se NE polni v RACPLACI)
         String stNaroc = (pl.getStNarocilnice() != null && !pl.getStNarocilnice().trim().isEmpty())
                 ? pl.getStNarocilnice().trim()
                 : "0";
         soap.addProperty("ST_NAROCILNICE", stNaroc);
 
-        // 13. TOCILNICA_ID
+        // 20. TOCILNICA_ID
         int tocilnicaId = (pl.getTocilnicaId() != null && pl.getTocilnicaId() > 0)
                 ? pl.getTocilnicaId()
                 : (Globals.getInstance().getTocilnicaId() != null && Globals.getInstance().getTocilnicaId() > 0 ? Globals.getInstance().getTocilnicaId() : 0);
         soap.addProperty("TOCILNICA_ID", tocilnicaId);
 
-        // 14. URA: 1899-12-30THH:mm:ssZ (lokalni čas naprave)
+        // 21..22. URA in URA_PLACILA: 1899-12-30THH:mm:ssZ (lokalni čas naprave)
         SimpleDateFormat sdfUra = new SimpleDateFormat("'1899-12-30T'HH:mm:ss'Z'", Locale.US);
-        soap.addProperty("URA", sdfUra.format(new Date()));
+        String uraNow = sdfUra.format(new Date());
+        soap.addProperty("URA", uraNow);
+        soap.addProperty("URA_PLACILA", uraNow);
 
-        // 15. URA_PLACILA: 1899-12-30THH:mm:ssZ (lokalni čas naprave)
-        SimpleDateFormat sdfUraPlacila = new SimpleDateFormat("'1899-12-30T'HH:mm:ss'Z'", Locale.US);
-        soap.addProperty("URA_PLACILA", sdfUraPlacila.format(new Date()));
-
-        // 16. VALUTA_ID
+        // 23. VALUTA_ID
         if (pl.getValutaId() != null && pl.getValutaId() != 0) {
             soap.addProperty("VALUTA_ID", pl.getValutaId());
         }
 
-        // 17. VERZIJA_ZAPISA
+        // 24. VERZIJA_ZAPISA
         soap.addProperty("VERZIJA_ZAPISA", pl.getVerzijaZapisa());
 
-        // 18. VRSTA_REKLAME
+        // 25. VRSTA_REKLAME
         if (pl.getVrstaReklame() != null && pl.getVrstaReklame() != 0) {
             soap.addProperty("VRSTA_REKLAME", pl.getVrstaReklame());
         }
 
-        // 19. ZNESEK: V Delphi se polje ZNESEK v RACPLACI piše samo pri popustu (placiloId == 99).
-        // Pri običajnih plačilih gre znesek v DELNI_ZNESEK, polje ZNESEK pa ostane 0 oz. se ne pošilja.
-        if (placiloId == 99 && pl.getZnesek() != null && pl.getZnesek().compareTo(BigDecimal.ZERO) != 0) {
-            soap.addProperty("ZNESEK", pl.getZnesek().toPlainString());
+        // 26. ZNESEK: pri PLACILO_ID == 99 (ročni Popust 99, akcijski popust kupon TIP 3, metoda 26)
+        // se v RACPLACI.ZNESEK vedno zapiše znesek popusta (zaokrožen na 2 decimalki).
+        // Če bi bil pl.getZnesek() ob ponovnem setRacun klicu 0 (npr. če ga prejšnji odgovor ni vrnil),
+        // ga varno rekonstruiramo iz vsote ZNESEK_POPUST na postavkah računa.
+        if (placiloId == 99) {
+            BigDecimal zn99 = pl.getZnesek();
+            if ((zn99 == null || zn99.compareTo(BigDecimal.ZERO) == 0) && parentRacun != null) {
+                int st99 = 0;
+                if (parentRacun.getRacPlaci() != null) {
+                    for (PlaciloTp cand : parentRacun.getRacPlaci()) {
+                        if (cand != null && !cand.isRowDeleted() && cand.getPlaciloId() == 99) {
+                            st99++;
+                        }
+                    }
+                }
+                if (st99 == 1) {
+                    BigDecimal sumPop = Globals.getInstance().popust99NaRacunuZnesek(parentRacun);
+                    if (sumPop.compareTo(BigDecimal.ZERO) > 0) {
+                        zn99 = sumPop;
+                        pl.setZnesek(zn99.setScale(2, java.math.RoundingMode.HALF_UP));
+                    }
+                }
+            }
+            if (zn99 != null && zn99.compareTo(BigDecimal.ZERO) != 0) {
+                soap.addProperty("ZNESEK", zn99.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString());
+            }
         }
 
-        // 20. NAPITNINA
+        // 27. __OriginalObject (v WSDL neposredno za ZNESEK in pred HIS_CENIK_AI ter NAPITNINA)
+        if (depth < 3 && pl.getOriginalObject() != null) {
+            soap.addProperty("__OriginalObject", buildSoapPlaciloTp(pl.getOriginalObject(), parentRacun, parentRacunId, defaultPlId, depth + 1));
+        }
+
+        // 28. HIS_CENIK_AI (v WSDL za __OriginalObject)
+        if (pl.getHisCenikAi() != null && pl.getHisCenikAi() > 0) {
+            soap.addProperty("HIS_CENIK_AI", pl.getHisCenikAi());
+        }
+
+        // 29. NAPITNINA (v WSDL zadnje polje za HIS_CENIK_AI in STNAROC)
         if (pl.getNapitnina() != null && pl.getNapitnina().compareTo(BigDecimal.ZERO) > 0) {
             soap.addProperty("NAPITNINA", pl.getNapitnina().toPlainString());
         }
 
-        // 21. __OriginalObject
-        if (depth < 3 && pl.getOriginalObject() != null) {
-            soap.addProperty("__OriginalObject", buildSoapPlaciloTp(pl.getOriginalObject(), parentRacunId, defaultPlId, depth + 1));
-        }
         return soap;
     }
 
@@ -5436,6 +5417,11 @@ public class RosKasaSoapClient {
         String plKuponStr = getPropertyStringSafe(soap, "KUPON_ID");
         if (plKuponStr != null) {
             pl.setKuponId(plKuponStr.trim());
+        }
+
+        String plBonStr = getPropertyStringSafe(soap, "BON_ID");
+        if (plBonStr != null) {
+            pl.setBonId(plBonStr.trim());
         }
 
         String stNarocStr = getPropertyStringSafe(soap, "ST_NAROCILNICE");

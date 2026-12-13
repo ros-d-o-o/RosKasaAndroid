@@ -584,14 +584,11 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
     }
 
     private String calculateOdDatum() {
-        Calendar cal = Calendar.getInstance();
         int dniNazaj = 3;
         if (currentStatusFilter == 2 && Globals.getInstance().getIzpisaniVidniDo() > 0) {
             dniNazaj = Globals.getInstance().getIzpisaniVidniDo();
         }
-        cal.add(Calendar.DAY_OF_MONTH, -dniNazaj);
-        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd'T'00:00:00", Locale.getDefault());
-        return sdf.format(cal.getTime());
+        return Globals.getInstance().calculateOdDatum(dniNazaj);
     }
 
     private void loadRacuniFromApi() {
