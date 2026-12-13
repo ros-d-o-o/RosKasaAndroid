@@ -2380,7 +2380,10 @@ public class NarocilaFragment extends Fragment {
         if (saved.getRacPlaci() == null) {
             saved.setRacPlaci(new ArrayList<>());
         }
-        if (currentRacun != null && currentRacun.getZnesek() != null && currentRacun.getZnesek().compareTo(BigDecimal.ZERO) > 0) {
+        if (saved.getRacPozic() != null && !saved.getRacPozic().isEmpty()) {
+            saved.posodobiZnesekIzNarocila();
+        } else if ((saved.getZnesek() == null || saved.getZnesek().compareTo(BigDecimal.ZERO) == 0)
+                && currentRacun != null && currentRacun.getZnesek() != null && currentRacun.getZnesek().compareTo(BigDecimal.ZERO) != 0) {
             saved.setZnesek(currentRacun.getZnesek());
         }
         if (saved.getRacPozic() != null) {
@@ -3193,7 +3196,10 @@ public class NarocilaFragment extends Fragment {
                     if (returned.getFiskalizacija() == null && currentRacun.getFiskalizacija() != null) {
                         returned.setFiskalizacija(currentRacun.getFiskalizacija());
                     }
-                    if (currentRacun.getZnesek() != null && currentRacun.getZnesek().compareTo(BigDecimal.ZERO) > 0) {
+                    if (returned.getRacPozic() != null && !returned.getRacPozic().isEmpty()) {
+                        returned.posodobiZnesekIzNarocila();
+                    } else if ((returned.getZnesek() == null || returned.getZnesek().compareTo(BigDecimal.ZERO) == 0)
+                            && currentRacun.getZnesek() != null && currentRacun.getZnesek().compareTo(BigDecimal.ZERO) != 0) {
                         returned.setZnesek(currentRacun.getZnesek());
                     }
                     racunZaTisk = returned;

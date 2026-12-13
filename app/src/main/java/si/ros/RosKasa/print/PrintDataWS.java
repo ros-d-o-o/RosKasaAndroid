@@ -2,7 +2,9 @@ package si.ros.RosKasa.print;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import si.ros.RosKasa.models.AkcijaTp;
 import si.ros.RosKasa.models.RacunTp;
@@ -23,6 +25,7 @@ public class PrintDataWS {
     private String akcijaTipNaziv = "";
     private String akcijaNaziv = "";
     private String akcijaKuponId = "";
+    private final Map<Integer, String> akcijaNazivById = new HashMap<>();
     private String slipString = "";
     private String prijavaImeGosta = "";
     private String hisCenikNaziv = "";
@@ -67,6 +70,7 @@ public class PrintDataWS {
         akcijaTipNaziv = "";
         akcijaNaziv = "";
         akcijaKuponId = "";
+        akcijaNazivById.clear();
         slipString = "";
         prijavaImeGosta = "";
         hisCenikNaziv = "";
@@ -174,6 +178,17 @@ public class PrintDataWS {
 
     public void setAkcijaNaziv(String akcijaNaziv) {
         this.akcijaNaziv = akcijaNaziv;
+    }
+
+    public void putAkcijaNazivForId(int akcijaId, String naziv) {
+        if (akcijaId > 0 && naziv != null && !naziv.trim().isEmpty()) {
+            this.akcijaNazivById.put(akcijaId, naziv.trim());
+        }
+    }
+
+    public String getAkcijaNazivForId(int akcijaId) {
+        String val = this.akcijaNazivById.get(akcijaId);
+        return val != null ? val : "";
     }
 
     public String getAkcijaKuponId() {

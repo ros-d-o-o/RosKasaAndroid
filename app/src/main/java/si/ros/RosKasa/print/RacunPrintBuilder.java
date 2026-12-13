@@ -640,13 +640,45 @@ public class RacunPrintBuilder {
             writeWrappedLine(preview, printStream, racun.getOpomba().trim(), width, globals);
         }
 
-        // Izpis podatkov o akciji in kuponu na glavi računa (Delphi PrintAll.pas:866)
-        if (globals.isAkcije() && racun.getAkcijaId() != null && racun.getAkcijaId() != 0
-                && (racun.getTipAkcije() == null || (racun.getTipAkcije() != 99 && racun.getTipAkcije() != 5))) {
-            writeBlankLine(preview, printStream);
-            writeLine(preview, printStream, "Akcija ID: " + racun.getAkcijaId(), false, false, globals);
-            if (!racun.getKuponId().isEmpty()) {
-                writeLine(preview, printStream, "Kupon: " + racun.getKuponId(), false, false, globals);
+        // Izpis podatkov o koriščeni akciji in kuponu (Delphi PrintAll.pas:866)
+        if (globals.isAkcije()) {
+            if (racun.getAkcijaId() != null && racun.getAkcijaId() != 0
+                    && (racun.getTipAkcije() == null || (racun.getTipAkcije() != 99 && racun.getTipAkcije() != 5))) {
+                writeBlankLine(preview, printStream);
+                writeLine(preview, printStream, "AKCIJA:  ID: " + racun.getAkcijaId(), false, false, globals);
+                String akcNaziv = "";
+                if (printData != null) {
+                    akcNaziv = !printData.getAkcijaNaziv().isEmpty()
+                            ? printData.getAkcijaNaziv().trim()
+                            : printData.getAkcijaNazivForId(racun.getAkcijaId()).trim();
+                }
+                if (!akcNaziv.isEmpty()) {
+                    if (akcNaziv.length() > width) {
+                        akcNaziv = akcNaziv.substring(0, width);
+                    }
+                    writeLine(preview, printStream, akcNaziv, false, false, globals);
+                }
+                if (!racun.getKuponId().isEmpty()) {
+                    writeLine(preview, printStream, "KUPON: " + racun.getKuponId(), false, false, globals);
+                }
+            } else if (racun.getRacPlaci() != null) {
+                // Za TIP_AKCIJE = 3 (Popust kupon) sta AKCIJA_ID in KUPON_ID zapisana na RACPLACI
+                for (PlaciloTp pl : racun.getRacPlaci()) {
+                    if (pl != null && !pl.isRowDeleted()
+                            && pl.getAkcijaId() != null && pl.getAkcijaId() > 0
+                            && !pl.getKuponId().isEmpty()) {
+                        writeBlankLine(preview, printStream);
+                        writeLine(preview, printStream, "AKCIJA:  ID: " + pl.getAkcijaId(), false, false, globals);
+                        String akcNaziv = (printData != null) ? printData.getAkcijaNazivForId(pl.getAkcijaId()).trim() : "";
+                        if (!akcNaziv.isEmpty()) {
+                            if (akcNaziv.length() > width) {
+                                akcNaziv = akcNaziv.substring(0, width);
+                            }
+                            writeLine(preview, printStream, akcNaziv, false, false, globals);
+                        }
+                        writeLine(preview, printStream, "KUPON: " + pl.getKuponId(), false, false, globals);
+                    }
+                }
             }
         }
 
