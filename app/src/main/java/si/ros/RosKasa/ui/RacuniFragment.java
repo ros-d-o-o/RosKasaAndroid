@@ -415,8 +415,11 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
      */
     private void izvediIskanjeObracunanegaRacuna() {
         if (getContext() == null) return;
-        if (!Globals.getInstance().isDovoljeno(PraviceConsts.SLahkoPonovnoIzpiseRacun)) {
-            Toast.makeText(requireContext(), "Ni pravic za ponoven izpis računa!", Toast.LENGTH_LONG).show();
+        Globals gCheck = Globals.getInstance();
+        if (!gCheck.isDovoljeno(PraviceConsts.SVidiVseRacune)
+                && !gCheck.isDovoljeno(PraviceConsts.SLahkoPonovnoIzpiseRacun)
+                && !gCheck.isOdpriVseRacune()) {
+            Toast.makeText(requireContext(), "Nimate pravice za pregled obračunanih računov!", Toast.LENGTH_LONG).show();
             return;
         }
 
@@ -468,6 +471,13 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                                 if (binding != null) binding.pbLoading.setVisibility(View.GONE);
                                 if (getContext() == null) return;
                                 if (r != null && r.getRacunId() > 0) {
+                                    boolean vidiVseRac = g.isDovoljeno(PraviceConsts.SVidiVseRacune) || g.isOdpriVseRacune();
+                                    if (!vidiVseRac && r.getKasiral() > 0 && r.getKasiral() != g.getTekocaOsebaId()) {
+                                        Toast.makeText(requireContext(),
+                                                "Nimate pravice za vpogled v račune drugih natakarjev!",
+                                                Toast.LENGTH_LONG).show();
+                                        return;
+                                    }
                                     RacunSeznamItem foundItem = new RacunSeznamItem(
                                             r.getRacunId(),
                                             r.getKasiral(),
@@ -584,14 +594,12 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
     }
 
     private String calculateOdDatum() {
-        Calendar cal = Calendar.getInstance();
-        int dniNazaj = 3;
-        if (currentStatusFilter == 2 && Globals.getInstance().getIzpisaniVidniDo() > 0) {
-            dniNazaj = Globals.getInstance().getIzpisaniVidniDo();
+        Globals g = Globals.getInstance();
+        boolean vidiVseIzpisane = g.isDovoljeno(PraviceConsts.SVidiVseRacune) || g.isOdpriVseRacune();
+        if (currentStatusFilter == 2 && g.getIzpisaniVidniDo() > 0 && !vidiVseIzpisane) {
+            return g.calculateOdDatumMinut(g.getIzpisaniVidniDo());
         }
-        cal.add(Calendar.DAY_OF_MONTH, -dniNazaj);
-        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd'T'00:00:00", Locale.getDefault());
-        return sdf.format(cal.getTime());
+        return g.calculateOdDatum(3);
     }
 
     private void loadRacuniFromApi() {
@@ -2117,10 +2125,20 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
 
     private void izvediObracun() {
         Globals g = Globals.getInstance();
-        if (!g.isObracunDovoljen() || !g.isObracunAndroid() || !g.isDovoljeno(PraviceConsts.SLahkoPozeneObracun)) {
-            Toast.makeText(requireContext(), "Obračun blagajne ni dovoljen v nastavitvah ali nimate pravice!", Toast.LENGTH_LONG).show();
+        if (!g.isObracunDovoljen() || !g.isDovoljeno(PraviceConsts.SLahkoPozeneObracun)) {
+            String razlog = !g.isDovoljeno(PraviceConsts.SLahkoPozeneObracun)
+                    ? "Nimate pravice za izvedbo obračuna (Lahko požene obračun)!"
+                    : "Obračun blagajne ni dovoljen v nastavitvah (OBRACUNDOVOLJEN)!";
+            Toast.makeText(requireContext(), razlog, Toast.LENGTH_LONG).show();
             return;
         }
+        if (!g.isObracunAndroid()) {
+            Toast.makeText(requireContext(), "Obračun na Android napravi je izklopljen (OBRACUNANDROID)!", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        int logTocId = (g.getTocilnicaId() != null && g.getTocilnicaId() > 0) ? g.getTocilnicaId() : 0;
+        g.vpisiKronologijoDebugL1("ObracunAndroid za: " + logTocId + " Izvedel: " + g.getTekocaOsebaId());
 
         AlertDialog.Builder confirm = new AlertDialog.Builder(requireContext());
         confirm.setTitle("Obračun blagajne");
@@ -2133,7 +2151,7 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                     String token = prefs.getToken();
                     int tocilnicaId = (g.getTocilnicaId() != null && g.getTocilnicaId() > 0) ? g.getTocilnicaId() : 0;
                     String repFormat = (g.getReportFormat() != null && !g.getReportFormat().trim().isEmpty())
-                            ? g.getReportFormat().trim() : "ESC/POS";
+                            ? g.getReportFormat().trim() : "txt";
 
                     si.ros.RosKasa.models.SoapReportResult res = RosKasaSoapClient.narediObracun(serverUrl, token, 1, tocilnicaId, 0, repFormat);
                     List<RacunSeznamItem> odprtiObNapaki = null;

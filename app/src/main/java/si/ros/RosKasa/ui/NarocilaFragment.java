@@ -1741,6 +1741,10 @@ public class NarocilaFragment extends Fragment {
                 displayQuickKeysForGroup(1);
                 // [DEBUG-TOAST] Toast.makeText(requireContext(), "Prikaz: Hitre tipke (Skupina 1)", Toast.LENGTH_SHORT).show();
             } else {
+                if (Globals.getInstance().isDovoljeno(si.ros.RosKasa.models.PraviceConsts.SPreprecimOdpiranjeCenika)) {
+                    Toast.makeText(requireContext(), "Odpiranje seznama cenika ni dovoljeno!", Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 binding.rvQuickKeys.setVisibility(View.GONE);
                 binding.llCenikContainer.setVisibility(View.VISIBLE);
                 binding.etSearchCenik.requestFocus();
@@ -1997,10 +2001,7 @@ public class NarocilaFragment extends Fragment {
         enableEkran();
         if (response != null && response.getRacGlava() != null) {
             hasUnsavedChanges = false;
-            currentRacun = response.getRacGlava();
-            Globals.getInstance().setCurrentRacun(currentRacun);
-            activeRacunId = currentRacun.getRacunId();
-            prefs.setActiveRacunId(activeRacunId);
+            posodobiLokalniRacun(response.getRacGlava());
 
             populateOrderItemsFromCurrentRacun();
 
@@ -2188,6 +2189,10 @@ public class NarocilaFragment extends Fragment {
                 }
             });
         } else {
+            if (Globals.getInstance().getMaxPopOseba() <= 0) {
+                Toast.makeText(requireContext(), "Nimate pravice za dodeljevanje ročnega popusta (maks. popust = 0%)!", Toast.LENGTH_LONG).show();
+                return;
+            }
             if (preveriPopustNaRacunu()) {
                 Toast.makeText(requireContext(), "Popust je že na računu!", Toast.LENGTH_SHORT).show();
                 return;
@@ -2212,16 +2217,10 @@ public class NarocilaFragment extends Fragment {
         if (currentRacun == null) return false;
         if (currentRacun.getLojalnostId() != null && currentRacun.getLojalnostId() > 0) return true;
         if (currentRacun.hasActiveAkcijaOrKupon()) return true;
+        if (Globals.getInstance().imaPopustNaRacunu(currentRacun)) return true;
         if (currentRacun.getRacPlaci() != null) {
             for (PlaciloTp pl : currentRacun.getRacPlaci()) {
                 if (pl != null && !pl.isRowDeleted()) {
-                    return true;
-                }
-            }
-        }
-        if (currentRacun.getRacPozic() != null) {
-            for (PozicijaTp p : currentRacun.getRacPozic()) {
-                if (p != null && !p.isRowDeleted() && p.getZnesekPopust() != null && p.getZnesekPopust().compareTo(BigDecimal.ZERO) > 0) {
                     return true;
                 }
             }
@@ -2230,48 +2229,24 @@ public class NarocilaFragment extends Fragment {
     }
 
     private void applyProcentPopust(BigDecimal procent, BigDecimal znesek) {
+        applyProcentPopustInterno(procent, znesek, null);
+    }
+
+    private void applyProcentPopustInterno(BigDecimal procent, BigDecimal znesek, String bonId) {
         if (currentRacun == null) return;
-        if (currentRacun.getOriginalObject() == null) {
-            currentRacun.setOriginalObject(currentRacun.deepCopy());
+        PlaciloTp pl = Globals.getInstance().dodajPopust99NaRacun(
+                currentRacun,
+                procent,
+                znesek,
+                null,
+                null,
+                bonId,
+                prefs.getfPosId()
+        );
+        if (pl == null) {
+            Toast.makeText(requireContext(), "Znesek izračunanega popusta je 0,00 €!", Toast.LENGTH_SHORT).show();
+            return;
         }
-
-        BigDecimal origZnesekPredPopustom = currentRacun.getZnesek();
-        BigDecimal totalPopust = Globals.getInstance().popustNaRacun(currentRacun, procent, znesek);
-        BigDecimal statusProcent = (procent != null && procent.compareTo(BigDecimal.ZERO) > 0)
-                ? procent
-                : ((origZnesekPredPopustom != null && origZnesekPredPopustom.compareTo(BigDecimal.ZERO) > 0)
-                    ? totalPopust.multiply(BigDecimal.valueOf(100)).divide(origZnesekPredPopustom, 2, RoundingMode.HALF_UP)
-                    : BigDecimal.ZERO);
-
-        int nextPozId = -1;
-        if (currentRacun.getRacPlaci() != null) {
-            for (PlaciloTp p : currentRacun.getRacPlaci()) {
-                if (p != null && p.getPozicijaId() <= nextPozId) {
-                    nextPozId = p.getPozicijaId() - 1;
-                }
-            }
-        }
-
-        final PlaciloTp pl = new PlaciloTp(currentRacun.getRacunId(), 99, totalPopust);
-        pl.setPlaciloId(99);
-        pl.setZnesek(totalPopust);
-        pl.setDelniZnesek(BigDecimal.ZERO);
-        pl.setStatus(statusProcent);
-        pl.setPozicijaId(nextPozId);
-        pl.setVerzijaZapisa(0);
-        pl.setRowDeleted(false);
-        pl.setOriginalObject(null);
-
-        int tocId = (currentRacun.getTocilnicaId() != null && currentRacun.getTocilnicaId() > 0)
-                ? currentRacun.getTocilnicaId()
-                : (Globals.getInstance().getTocilnicaId() != null && Globals.getInstance().getTocilnicaId() > 0 ? Globals.getInstance().getTocilnicaId() : 0);
-        pl.setTocilnicaId(tocId);
-
-        if (currentRacun.getRacPlaci() == null) {
-            currentRacun.setRacPlaci(new ArrayList<>());
-        }
-        currentRacun.getRacPlaci().add(pl);
-        currentRacun.preracunajVsote();
 
         populateOrderItemsFromCurrentRacun();
         updateOrderSummary();
@@ -2374,41 +2349,7 @@ public class NarocilaFragment extends Fragment {
 
     private void posodobiLokalniRacun(RacunTp saved) {
         if (saved == null) return;
-        if ((saved.getRacPozic() == null || saved.getRacPozic().isEmpty()) && currentRacun != null && currentRacun.getRacPozic() != null) {
-            saved.setRacPozic(currentRacun.getRacPozic());
-        }
-        if (saved.getRacPlaci() == null) {
-            saved.setRacPlaci(new ArrayList<>());
-        }
-        if (saved.getRacPozic() != null && !saved.getRacPozic().isEmpty()) {
-            saved.posodobiZnesekIzNarocila();
-        } else if ((saved.getZnesek() == null || saved.getZnesek().compareTo(BigDecimal.ZERO) == 0)
-                && currentRacun != null && currentRacun.getZnesek() != null && currentRacun.getZnesek().compareTo(BigDecimal.ZERO) != 0) {
-            saved.setZnesek(currentRacun.getZnesek());
-        }
-        if (saved.getRacPozic() != null) {
-            for (PozicijaTp p : saved.getRacPozic()) {
-                if (p != null && (p.getNaziv() == null || p.getNaziv().trim().isEmpty()) && p.getNivo4Id() != null && p.getNivo4Id() > 0) {
-                    String lookupName = Globals.getInstance().findNazivByNivo4Id(p.getNivo4Id());
-                    if (lookupName != null && !lookupName.trim().isEmpty()) {
-                        p.setNaziv(lookupName.trim());
-                    }
-                }
-            }
-        }
-        currentRacun = saved;
-        currentRacun.preracunajVsote();
-        currentRacun.setOriginalObject(currentRacun.deepCopy());
-        if (currentRacun.getRacPozic() != null) {
-            for (PozicijaTp p : currentRacun.getRacPozic()) {
-                if (p != null) p.setOriginalObject(p.deepCopy());
-            }
-        }
-        if (currentRacun.getRacPlaci() != null) {
-            for (PlaciloTp pl : currentRacun.getRacPlaci()) {
-                if (pl != null) pl.setOriginalObject(pl.deepCopy());
-            }
-        }
+        currentRacun = Globals.getInstance().uskladiVrnjenRacun(saved, currentRacun, true);
         Globals.getInstance().setCurrentRacun(currentRacun);
         activeRacunId = currentRacun.getRacunId();
         prefs.setActiveRacunId(activeRacunId);
@@ -2590,6 +2531,13 @@ public class NarocilaFragment extends Fragment {
             PartnerVnosDialog.show(requireContext(), zaplacilo, PlaciloPartnerStoritevId, (partnerId, naziv, naslov, davcna, stNarocilnice, rabat) -> {
                 zakljuciInNatisniPartner(placiloId, nacinNaziv, zaplacilo, partnerId, naziv, naslov, davcna, stNarocilnice, rabat);
             });
+        } else if (metoda == 26 || placiloId == 99) {
+            // Metoda 26: Popust kupon
+            if (preveriPopustNaRacunu()) {
+                Toast.makeText(requireContext(), "Na računu je že popust, lojalnost ali akcija!", Toast.LENGTH_LONG).show();
+                return;
+            }
+            applyProcentPopustInterno(BigDecimal.ZERO, zaplacilo, "POPUST");
         } else {
             // Metoda 1: gotovina in ostale ne-kartične metode
             zakljuciInNatisniHitroPlacilo(placiloId, nacinNaziv, zaplacilo);
@@ -2963,32 +2911,7 @@ public class NarocilaFragment extends Fragment {
                 }
             }
             if (!zeImaPopust) {
-                BigDecimal totalPopust = Globals.getInstance().popustNaRacun(currentRacun, rabat, BigDecimal.ZERO);
-                if (totalPopust != null && totalPopust.compareTo(BigDecimal.ZERO) > 0) {
-                    int nextPopPozId = -1;
-                    if (currentRacun.getRacPlaci() != null) {
-                        for (PlaciloTp p : currentRacun.getRacPlaci()) {
-                            if (p != null && p.getPozicijaId() <= nextPopPozId) nextPopPozId = p.getPozicijaId() - 1;
-                        }
-                    } else {
-                        currentRacun.setRacPlaci(new ArrayList<>());
-                    }
-                    PlaciloTp pl99 = new PlaciloTp(currentRacun.getRacunId(), 99, totalPopust);
-                    pl99.setPlaciloId(99);
-                    pl99.setZnesek(totalPopust);
-                    pl99.setDelniZnesek(BigDecimal.ZERO);
-                    pl99.setStatus(rabat);
-                    pl99.setPozicijaId(nextPopPozId);
-                    pl99.setVerzijaZapisa(0);
-                    pl99.setRowDeleted(false);
-                    pl99.setOriginalObject(null);
-                    int tocId = (currentRacun.getTocilnicaId() != null && currentRacun.getTocilnicaId() > 0)
-                            ? currentRacun.getTocilnicaId()
-                            : (Globals.getInstance().getTocilnicaId() != null && Globals.getInstance().getTocilnicaId() > 0 ? Globals.getInstance().getTocilnicaId() : 0);
-                    pl99.setTocilnicaId(tocId);
-                    currentRacun.getRacPlaci().add(pl99);
-                }
-                currentRacun.preracunajVsote();
+                Globals.getInstance().dodajPopust99NaRacun(currentRacun, rabat, BigDecimal.ZERO, null, null, null, prefs.getfPosId());
                 BigDecimal trenPlacano = currentRacun.getPlacano() != null ? currentRacun.getPlacano() : BigDecimal.ZERO;
                 BigDecimal trenZnesek = currentRacun.getZnesek() != null ? currentRacun.getZnesek() : BigDecimal.ZERO;
                 dejanskiZnesek = trenZnesek.subtract(trenPlacano);
@@ -3050,11 +2973,7 @@ public class NarocilaFragment extends Fragment {
     }
 
     private boolean isPlaciloFiskalno(int plId) {
-        NacPlacTp np = Globals.getInstance().getPlaciloById(plId);
-        if (np != null && np.getFiskalno() != null) {
-            return np.getFiskalno() == 1;
-        }
-        return plId == 1 || plId == 2 || plId == 3 || plId == 399;
+        return Globals.getInstance().isPlaciloFiskalno(plId);
     }
 
     private void zakljuciInNatisniHitroPlaciloInterno(final PlaciloTp pl, final String nacinNaziv, final BigDecimal zaplacilo) {
@@ -3110,15 +3029,7 @@ public class NarocilaFragment extends Fragment {
         }
 
         // Fiskalizacija:
-        boolean imaFiskalnoPlacilo = false;
-        for (PlaciloTp p : currentRacun.getRacPlaci()) {
-            if (p != null && !p.isRowDeleted() && p.getPlaciloId() != 99) {
-                if (isPlaciloFiskalno(p.getPlaciloId())) {
-                    imaFiskalnoPlacilo = true;
-                    break;
-                }
-            }
-        }
+        boolean imaFiskalnoPlacilo = Globals.getInstance().imaFiskalnoPlaciloNaRacunu(currentRacun);
         currentRacun.setFiskalizacija(imaFiskalnoPlacilo ? 1 : null);
         currentRacun.setStatus(2); // ZAKLJUČEN račun
         currentRacun.setMarker(activeMarker);
@@ -3184,37 +3095,9 @@ public class NarocilaFragment extends Fragment {
                     PaymentRecoveryManager.clearAllRecoveryData(requireContext());
                 }
 
-                RacunTp racunZaTisk = currentRacun;
-                if (response != null && response.getRacGlava() != null) {
-                    RacunTp returned = response.getRacGlava();
-                    if ((returned.getRacPozic() == null || returned.getRacPozic().isEmpty()) && currentRacun.getRacPozic() != null) {
-                        returned.setRacPozic(currentRacun.getRacPozic());
-                    }
-                    if (returned.getRacPlaci() == null && currentRacun.getRacPlaci() != null) {
-                        returned.setRacPlaci(currentRacun.getRacPlaci());
-                    }
-                    if (returned.getFiskalizacija() == null && currentRacun.getFiskalizacija() != null) {
-                        returned.setFiskalizacija(currentRacun.getFiskalizacija());
-                    }
-                    if (returned.getRacPozic() != null && !returned.getRacPozic().isEmpty()) {
-                        returned.posodobiZnesekIzNarocila();
-                    } else if ((returned.getZnesek() == null || returned.getZnesek().compareTo(BigDecimal.ZERO) == 0)
-                            && currentRacun.getZnesek() != null && currentRacun.getZnesek().compareTo(BigDecimal.ZERO) != 0) {
-                        returned.setZnesek(currentRacun.getZnesek());
-                    }
-                    racunZaTisk = returned;
-                }
-
-                if (racunZaTisk != null && racunZaTisk.getRacPozic() != null) {
-                    for (PozicijaTp p : racunZaTisk.getRacPozic()) {
-                        if (p != null && p.getNivo4Id() != null && p.getNivo4Id() > 0) {
-                            String lookup = Globals.getInstance().findNazivByNivo4Id(p.getNivo4Id());
-                            if (lookup != null && !lookup.trim().isEmpty()) {
-                                p.setNaziv(lookup.trim());
-                            }
-                        }
-                    }
-                }
+                RacunTp racunZaTisk = (response != null && response.getRacGlava() != null)
+                        ? Globals.getInstance().uskladiVrnjenRacun(response.getRacGlava(), currentRacun, false)
+                        : currentRacun;
 
                 final RacunTp finalRacunToPrint = racunZaTisk;
 

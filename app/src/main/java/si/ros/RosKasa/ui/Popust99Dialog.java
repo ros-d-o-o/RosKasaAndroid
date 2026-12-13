@@ -237,9 +237,12 @@ public class Popust99Dialog {
                     }
                 }
 
-                int maxPop = Globals.getInstance().getMaxPopOseba();
-                if (maxPop > 0 && koncenProcent.compareTo(BigDecimal.valueOf(maxPop)) > 0) {
-                    Toast.makeText(context, "Maksimalni dovoljeni popust za vašo osebo je " + maxPop + "%!", Toast.LENGTH_LONG).show();
+                int maxPop = Math.max(0, Globals.getInstance().getMaxPopOseba());
+                if (koncenProcent.compareTo(BigDecimal.ZERO) > 0 && koncenProcent.compareTo(BigDecimal.valueOf(maxPop)) > 0) {
+                    String msg = (maxPop <= 0)
+                            ? "Nimate pravice za dodeljevanje ročnega popusta (maks. popust = 0%)!"
+                            : ("Maksimalni dovoljeni popust za vašo osebo je " + maxPop + "%!");
+                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show();
                     return;
                 }
 

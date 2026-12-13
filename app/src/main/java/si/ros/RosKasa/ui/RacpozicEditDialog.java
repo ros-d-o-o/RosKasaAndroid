@@ -138,9 +138,13 @@ public class RacpozicEditDialog {
         }
 
         // Delphi FormRacpozicEdit.pas: PAKETNI NAČIN -> vse zakleni razen količine, +, -, opomba, delete (edPopProcent.Enabled := False)
-        if (isPaket) {
+        // Prav tako zakleni vnos novega popusta, če ima operater MaxPopOseba == 0 (razen če postavka že ima obstoječ popust)
+        final int maxPopInit = Math.max(0, Globals.getInstance().getMaxPopOseba());
+        if (isPaket || (maxPopInit <= 0 && initPopProc.compareTo(BigDecimal.ZERO) <= 0)) {
             etPopustProcent.setEnabled(false);
             etPopustProcent.setAlpha(0.5f);
+        }
+        if (isPaket) {
             etHod.setEnabled(false);
             etHod.setAlpha(0.5f);
         }
@@ -250,17 +254,22 @@ public class RacpozicEditDialog {
                 if (!txt.isEmpty() && !"-".equals(txt) && !".".equals(txt)) {
                     try {
                         double val = Double.parseDouble(txt);
-                        int maxPop = Globals.getInstance().getMaxPopOseba();
+                        int maxPop = Math.max(0, Globals.getInstance().getMaxPopOseba());
+                        double dovoljenMax = Math.max((double) maxPop, initPopProc.doubleValue());
                         if (val < 0) {
                             clampingPopust[0] = true;
                             etPopustProcent.setText("0");
                             etPopustProcent.setSelection(etPopustProcent.getText().length());
                             clampingPopust[0] = false;
-                        } else if (maxPop > 0 && val > maxPop) {
+                        } else if (val > dovoljenMax + 1e-6) {
                             clampingPopust[0] = true;
-                            etPopustProcent.setText(String.valueOf(maxPop));
+                            String clampTxt = (maxPop > 0 || initPopProc.compareTo(BigDecimal.ZERO) <= 0)
+                                    ? String.valueOf(maxPop)
+                                    : String.format(Locale.US, "%.1f", initPopProc);
+                            etPopustProcent.setText(clampTxt);
                             etPopustProcent.setSelection(etPopustProcent.getText().length());
                             clampingPopust[0] = false;
+                            Toast.makeText(context, "Maksimalni dovoljeni popust za vašo osebo je " + maxPop + "%!", Toast.LENGTH_SHORT).show();
                         }
                     } catch (NumberFormatException ignored) {}
                 }
@@ -273,12 +282,18 @@ public class RacpozicEditDialog {
             try {
                 String s = etKolicina.getText().toString().replace(",", ".").trim();
                 double curr = s.isEmpty() || "-".equals(s) ? 0.0 : Double.parseDouble(s);
+                double nextVal = curr - 1.0;
+                double resultingKol = editKolAdd ? (initialKol + nextVal) : nextVal;
+                if (niStornoPoslanega && resultingKol < initialKol - 1e-6) {
+                    Toast.makeText(context, "Zmanjševanje količine že poslanega naročila ni dovoljeno!", Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 if (editKolAdd) {
-                    if (initialKol + (curr - 1.0) > 0) {
-                        etKolicina.setText(String.format(Locale.US, "%.1f", curr - 1.0));
+                    if (initialKol + nextVal > 0) {
+                        etKolicina.setText(String.format(Locale.US, "%.1f", nextVal));
                     }
                 } else if (curr > 1.0) {
-                    etKolicina.setText(String.format(Locale.US, "%.1f", curr - 1.0));
+                    etKolicina.setText(String.format(Locale.US, "%.1f", nextVal));
                 }
             } catch (Exception ignored) {}
         });
@@ -435,8 +450,9 @@ public class RacpozicEditDialog {
                 BigDecimal novPopProc = popStr.isEmpty() ? BigDecimal.ZERO : new BigDecimal(popStr);
                 if (novPopProc.compareTo(BigDecimal.ZERO) < 0) novPopProc = BigDecimal.ZERO;
                 if (novPopProc.compareTo(BigDecimal.valueOf(100)) > 0) novPopProc = BigDecimal.valueOf(100);
-                int maxPop = Globals.getInstance().getMaxPopOseba();
-                if (maxPop > 0 && novPopProc.compareTo(BigDecimal.valueOf(maxPop)) > 0) {
+                int maxPop = Math.max(0, Globals.getInstance().getMaxPopOseba());
+                BigDecimal dovoljenMax = BigDecimal.valueOf(maxPop).max(initPopProc);
+                if (novPopProc.compareTo(BigDecimal.ZERO) > 0 && novPopProc.compareTo(dovoljenMax) > 0) {
                     Toast.makeText(context, "Maksimalni dovoljeni popust za vašo osebo je " + maxPop + "%!", Toast.LENGTH_LONG).show();
                     return;
                 }

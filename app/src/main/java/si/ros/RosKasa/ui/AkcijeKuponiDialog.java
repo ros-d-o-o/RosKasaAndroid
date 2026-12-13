@@ -1006,34 +1006,24 @@ public class AkcijeKuponiDialog {
                 return;
             }
 
-            // 3. Izračun odstotka popusta (NarediPlacilaPopust99)
-            BigDecimal tempPopust = BigDecimal.ZERO;
+            // 3. Izračun in uveljavitev akcijskega Popusta 99 prek enotne metode Globals.dodajPopust99NaRacun
+            BigDecimal popProc = BigDecimal.ZERO;
+            BigDecimal popZnesek = BigDecimal.ZERO;
             BigDecimal znesekRac = currentRacun.getZnesek() != null ? currentRacun.getZnesek() : BigDecimal.ZERO;
             BigDecimal placanoRac = currentRacun.getPlacano() != null ? currentRacun.getPlacano() : BigDecimal.ZERO;
 
             if (akc.getPopustProc() != null && akc.getPopustProc().compareTo(new BigDecimal("0.1")) > 0) {
-                tempPopust = akc.getPopustProc();
+                popProc = akc.getPopustProc();
             } else if (akc.getPopustZnesek() != null && akc.getPopustZnesek().compareTo(new BigDecimal("0.1")) > 0) {
-                BigDecimal tempZnesek = akc.getPopustZnesek();
                 if (znesekRac.subtract(placanoRac).compareTo(BigDecimal.ZERO) != 0) {
-                    BigDecimal temp99Znesek = popust99NaRacunuZnesek(currentRacun);
-                    if (znesekRac.subtract(tempZnesek).compareTo(BigDecimal.ZERO) < 0) {
-                        tempZnesek = znesekRac;
-                    }
-                    BigDecimal osnova = g.isPopust99Proporcialno()
-                            ? znesekRac.subtract(placanoRac)
-                            : znesekRac.add(temp99Znesek).subtract(placanoRac);
-                    if (osnova.compareTo(BigDecimal.ZERO) > 0) {
-                        tempPopust = tempZnesek.multiply(BigDecimal.valueOf(100))
-                                .divide(osnova, 4, RoundingMode.HALF_UP);
-                        if (tempPopust.compareTo(BigDecimal.valueOf(100)) > 0) {
-                            tempPopust = BigDecimal.valueOf(100);
-                        }
+                    popZnesek = akc.getPopustZnesek();
+                    if (znesekRac.subtract(popZnesek).compareTo(BigDecimal.ZERO) < 0) {
+                        popZnesek = znesekRac;
                     }
                 }
             }
 
-            if (tempPopust.compareTo(BigDecimal.ZERO) <= 0) {
+            if (popProc.compareTo(BigDecimal.ZERO) <= 0 && popZnesek.compareTo(BigDecimal.ZERO) <= 0) {
                 mainHandler.post(() -> {
                     operationInProgress[0] = false;
                     btnOk.setEnabled(true);
@@ -1046,14 +1036,21 @@ public class AkcijeKuponiDialog {
             // Delaj na kopiji za varen rollback v primeru napake SOAP
             RacunTp working = currentRacun.deepCopy();
             if (working.getOriginalObject() == null) {
-                working.setOriginalObject(currentRacun.deepCopy());
+                RacunTp snap = currentRacun.deepCopy();
+                snap.setOriginalObject(null);
+                working.setOriginalObject(snap);
             }
 
-            g.vpisiKronologijoDebugL0("AKCIJA PLACILO " + akc.getAkcijaId() + " KUPON_ID: " + akc.getKuponId()
-                    + " Racplaci popust :" + tempPopust.toPlainString() + " : " + racunId);
-
-            BigDecimal znesekPopusta = g.popustNaRacun(working, tempPopust, BigDecimal.ZERO);
-            if (znesekPopusta == null || znesekPopusta.compareTo(BigDecimal.ZERO) <= 0) {
+            PlaciloTp pl99 = g.dodajPopust99NaRacun(
+                    working,
+                    popProc,
+                    popZnesek,
+                    akc.getAkcijaId(),
+                    akc.getKuponId(),
+                    null,
+                    prefs.getfPosId()
+            );
+            if (pl99 == null || pl99.getZnesek() == null || pl99.getZnesek().compareTo(BigDecimal.ZERO) <= 0) {
                 mainHandler.post(() -> {
                     operationInProgress[0] = false;
                     btnOk.setEnabled(true);
@@ -1063,37 +1060,10 @@ public class AkcijeKuponiDialog {
                 return;
             }
 
-            int minPozId = 0;
-            if (working.getRacPlaci() != null) {
-                for (PlaciloTp p : working.getRacPlaci()) {
-                    if (p != null && p.getPozicijaId() < minPozId) {
-                        minPozId = p.getPozicijaId();
-                    }
-                }
-            } else {
-                working.setRacPlaci(new ArrayList<>());
-            }
-
-            PlaciloTp pl99 = new PlaciloTp(racunId, 99, znesekPopusta);
-            pl99.setPozicijaId(minPozId - 1);
-            pl99.setVerzijaZapisa(0);
-            pl99.setDelniZnesek(BigDecimal.ZERO);
-            pl99.setZnesek(znesekPopusta);
-            pl99.setStatus(tempPopust);
-            pl99.setAkcijaId(akc.getAkcijaId());
-            pl99.setKuponId(akc.getKuponId());
-            int strmId = (working.getTocilnicaId() != null && working.getTocilnicaId() > 0)
-                    ? working.getTocilnicaId()
-                    : (g.getTocilnicaId() != null ? g.getTocilnicaId() : 0);
-            pl99.setTocilnicaId(strmId);
-            working.getRacPlaci().add(pl99);
-            working.preracunajVsote();
-
-            if (working.getRacPozic() != null) {
-                for (PozicijaTp p : working.getRacPozic()) {
-                    if (p != null) p.setNeNarocaj(true);
-                }
-            }
+            g.vpisiKronologijoDebugL0("AKCIJA PLACILO " + akc.getAkcijaId() + " KUPON_ID: " + akc.getKuponId()
+                    + " Racplaci popust :" + pl99.getStatus().toPlainString()
+                    + " znesek:" + pl99.getZnesek().toPlainString()
+                    + " : " + racunId);
 
             try {
                 GetRacunRsTp saved = RosKasaSoapClient.setRacun(serverUrl, token, mobileId, working);
@@ -1425,17 +1395,10 @@ public class AkcijeKuponiDialog {
     }
 
     /**
-     * Delphi Popust99NaRacunuZnesek: vsota ZNESEK_POPUST na aktivnih pozicijah računa.
+     * Delphi Popust99NaRacunuZnesek: delegira na enotno metodo v Globals.
      */
     public static BigDecimal popust99NaRacunuZnesek(RacunTp racun) {
-        BigDecimal sum = BigDecimal.ZERO;
-        if (racun == null || racun.getRacPozic() == null) return sum;
-        for (PozicijaTp p : racun.getRacPozic()) {
-            if (p != null && !p.isRowDeleted() && p.getZnesekPopust() != null) {
-                sum = sum.add(p.getZnesekPopust());
-            }
-        }
-        return sum;
+        return Globals.getInstance().popust99NaRacunuZnesek(racun);
     }
 
     /**
@@ -1561,27 +1524,7 @@ public class AkcijeKuponiDialog {
     }
 
     private static RacunTp enrichNamesOnRacun(RacunTp returned, RacunTp fallback) {
-        if (returned == null) return fallback;
-        Globals g = Globals.getInstance();
-        if ((returned.getRacPozic() == null || returned.getRacPozic().isEmpty()) && fallback != null && fallback.getRacPozic() != null) {
-            returned.setRacPozic(fallback.getRacPozic());
-        }
-        if ((returned.getRacPlaci() == null || returned.getRacPlaci().isEmpty()) && fallback != null && fallback.getRacPlaci() != null) {
-            returned.setRacPlaci(fallback.getRacPlaci());
-        }
-        if (returned.getRacPozic() != null && !returned.getRacPozic().isEmpty()) {
-            for (PozicijaTp p : returned.getRacPozic()) {
-                if (p != null && (p.getNaziv() == null || p.getNaziv().trim().isEmpty()) && p.getNivo4Id() != null) {
-                    String naz = g.findNazivByNivo4Id(p.getNivo4Id());
-                    if (naz != null && !naz.trim().isEmpty()) {
-                        p.setNaziv(naz.trim());
-                    }
-                }
-            }
-            returned.posodobiZnesekIzNarocila();
-        }
-        returned.preracunajVsote();
-        return returned;
+        return Globals.getInstance().uskladiVrnjenRacun(returned, fallback, true);
     }
 
     private static void showMsg(Context context, String msg) {

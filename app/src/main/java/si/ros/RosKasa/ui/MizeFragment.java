@@ -470,10 +470,7 @@ public class MizeFragment extends Fragment {
     }
 
     private String calculateOdDatum() {
-        Calendar cal = Calendar.getInstance();
-        cal.add(Calendar.DAY_OF_MONTH, -3);
-        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd'T'00:00:00", Locale.getDefault());
-        return sdf.format(cal.getTime());
+        return Globals.getInstance().calculateOdDatum(3);
     }
 
     private volatile boolean isLoadingTables = false;

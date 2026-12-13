@@ -200,7 +200,7 @@ public class Globals {
     private String klavzulaFaktura = ""; // Besedilo zakonske klavzule na fakturi
     private String klavzulaFakturaDavek0 = ""; // Klavzula na fakturi pri stopnji DDV 0 %
     private String placilaFaktura = ""; // Načini plačila, ki se obravnavajo kot faktura
-    private String reportFormat = ""; // [REPORTFORMAT] Oblika izpisa obračunov in poročil
+    private String reportFormat = "txt"; // [REPORTFORMAT] Oblika izpisa obračunov in poročil (Delphi privzeto 'txt')
     private boolean reprezentancaPoFirmah = false; // Filtriranje partnerjev reprezentance po firmi
     private boolean lokatorji = false; // Uporaba lokatorjev miz/gostov za naročila
     private boolean barcodeProdaja = false; // Prodaja artiklov s čitalnikom črtnih kod
@@ -299,7 +299,7 @@ public class Globals {
     private boolean threadVse = false; // Izvajanje vseh glavnih operacij v ločenih nitih
     private boolean threadStorno = false; // Izvajanje storna v ločeni niti (thread)
     private boolean threadT = false; // Splošni vklop pomožnih niti (ThreadT)
-    private boolean obracunDovoljen = false; // Dovoli zagon obračuna na blagajni
+    private boolean obracunDovoljen = true; // Dovoli zagon obračuna na blagajni (Delphi Globals.pas:357 privzeto True; izklopi le OBRACUNDOVOLJEN=N)
     private double turBoniMinZnesek = 0.0; // Minimalni znesek za koriščenje turističnega bona
     private boolean bazenCenaSerijskeKarteCenik = false; // Cena serijske bazenske karte iz cenika
     private boolean cena2Aktivna = false;
@@ -823,6 +823,14 @@ public class Globals {
         if (setup.getOsebe() != null && !setup.getOsebe().isEmpty()) {
             this.cachedOsebje.clear();
             this.cachedOsebje.addAll(setup.getOsebe());
+            if (this.tekocaOseba != null && this.tekocaOsebaId > 0) {
+                for (OsebaTp o : this.cachedOsebje) {
+                    if (o != null && o.getOsebaId() == this.tekocaOsebaId) {
+                        this.tekocaOseba = o;
+                        break;
+                    }
+                }
+            }
         }
 
         if (setup.getPrioriteteProjektov() != null && !setup.getPrioriteteProjektov().isEmpty()) {
@@ -842,7 +850,18 @@ public class Globals {
             this.cachedRajoni.addAll(setup.getRajoniList());
         }
 
-        // Sequential reading of MOBINI: MOBINI0 -> MOBINI -> MOBINI2
+        // Pred zaporednim branjem MOBINI0 (mobile_setup_id=0) -> MOBINI (aktivni mobile_setup) -> MOBINI2 (mobile)
+        // ponastavi privzete vrednosti po Delphi Globals.pas:
+        // - ObracunDovoljen = True (ni obvezen v MOBINI; izklopi ga šele OBRACUNDOVOLJEN=N)
+        // - ObracunAndroid  = False (na Androidu privzeto izklopljen; vklopi ga šele OBRACUNANDROID=D)
+        this.obracunDovoljen = true;
+        this.obracunAndroid = false;
+        this.obracunBrezIzpisa = false;
+
+        // Sequential reading of MOBINI:
+        // 1. MOBINI0 = MOBILE_SETUP za MOBILE_SETUP_ID = 0
+        // 2. MOBINI  = aktivni MOBILE_SETUP
+        // 3. MOBINI2 = MOBILE (za konkretni MOBILE_ID)
         if (setup.getMobIni0() != null && !setup.getMobIni0().isEmpty()) {
             mobIniRead(setup.getMobIni0());
         }
@@ -953,36 +972,45 @@ public class Globals {
         Map<String, String> kvPairs = new HashMap<>();
 
         String trimmed = rawIni.trim();
+        boolean parsedAsJson = false;
         if (trimmed.startsWith("[")) {
             try {
                 JSONArray arr = new JSONArray(trimmed);
                 parseJsonArrayIntoKvPairs(arr, kvPairs);
+                parsedAsJson = true;
             } catch (Exception e) {
                 Log.w(TAG, "MOBINI JSONArray parse warning: " + e.getMessage());
+                extractFallbackJsonNazivVrednost(trimmed, kvPairs);
             }
         } else if (trimmed.startsWith("{")) {
             try {
                 JSONObject json = new JSONObject(trimmed);
                 parseJsonObjectIntoKvPairs(json, kvPairs);
+                parsedAsJson = true;
             } catch (Exception e) {
                 Log.w(TAG, "MOBINI JSONObject parse warning: " + e.getMessage());
+                extractFallbackJsonNazivVrednost(trimmed, kvPairs);
             }
         }
 
-        // Complement with INI line parsing (e.g. KEY=VALUE)
-        String[] lines = rawIni.split("\r?\n");
-        for (String line : lines) {
-            String l = line.trim();
-            if (l.isEmpty() || l.startsWith(";") || l.startsWith("#") || l.startsWith("[")) continue;
-            int idx = l.indexOf('=');
-            if (idx > 0) {
-                String k = l.substring(0, idx).trim().toUpperCase();
-                String v = l.substring(idx + 1).trim();
-                kvPairs.put(k, v);
+        // Complement with INI line parsing (e.g. KEY=VALUE) only when input is not JSON
+        if (!parsedAsJson && !trimmed.startsWith("{") && !trimmed.startsWith("[")) {
+            String[] lines = rawIni.split("\r?\n");
+            for (String line : lines) {
+                String l = line.trim();
+                if (l.isEmpty() || l.startsWith(";") || l.startsWith("#") || l.startsWith("[")) continue;
+                int idx = l.indexOf('=');
+                if (idx > 0) {
+                    String k = l.substring(0, idx).trim().toUpperCase(Locale.ROOT);
+                    String v = l.substring(idx + 1).trim();
+                    kvPairs.put(k, v);
+                }
             }
         }
 
         // Odstrani narekovaje iz vseh vrednosti (npr. SIXTAP='D' -> SIXTAP=D)
+        // in preskoči prazne vrednosti (""), enako kot Delphi MobIniRead (`if temps <> '' then ...`),
+        // da prazna vrednost v MOBINI / MOBINI2 ne prepiše privzetih vrednosti ali nastavitev iz MOBINI0 / MOBINI.
         for (Map.Entry<String, String> entry : new HashMap<>(kvPairs).entrySet()) {
             String val = entry.getValue();
             if (val != null) {
@@ -992,6 +1020,10 @@ public class Globals {
                         val = val.substring(1, val.length() - 1).trim();
                     }
                 }
+            }
+            if (val == null || val.isEmpty()) {
+                kvPairs.remove(entry.getKey());
+            } else {
                 kvPairs.put(entry.getKey(), val);
             }
         }
@@ -1403,6 +1435,21 @@ public class Globals {
         }
     }
 
+    private static void extractFallbackJsonNazivVrednost(String rawJson, Map<String, String> kvPairs) {
+        if (rawJson == null || kvPairs == null) return;
+        java.util.regex.Pattern p = java.util.regex.Pattern.compile(
+                "\"naziv\"\\s*:\\s*\"([^\"]+)\"[\\s\\S]*?\"vrednost\"\\s*:\\s*\"([^\"]*)\"",
+                java.util.regex.Pattern.CASE_INSENSITIVE);
+        java.util.regex.Matcher m = p.matcher(rawJson);
+        while (m.find()) {
+            String k = m.group(1) != null ? m.group(1).trim().toUpperCase(Locale.ROOT) : "";
+            String v = m.group(2) != null ? m.group(2).trim() : "";
+            if (!k.isEmpty() && !v.isEmpty()) {
+                kvPairs.put(k, v);
+            }
+        }
+    }
+
     private static void parseJsonArrayIntoKvPairs(JSONArray arr, Map<String, String> kvPairs) {
         if (arr == null) return;
         for (int i = 0; i < arr.length(); i++) {
@@ -1808,17 +1855,7 @@ public class Globals {
     public boolean isCena2Aktivna() { return cena2Aktivna; }
     public void setCena2Aktivna(boolean cena2Aktivna) { this.cena2Aktivna = cena2Aktivna; }
     public synchronized boolean isLahkoPreklopiCenik() {
-        if (isDovoljeno(si.ros.RosKasa.models.PraviceConsts.SLahkoPreklopiCenik)) {
-            return true;
-        }
-        boolean hasPrioriteta = false;
-        for (si.ros.RosKasa.models.PrioritetaProjektaTp p : cachedPrioritete) {
-            if (p != null && isPravicaCaptionMatch(si.ros.RosKasa.models.PraviceConsts.SLahkoPreklopiCenik, p.getCaption())) {
-                hasPrioriteta = true;
-                break;
-            }
-        }
-        return !hasPrioriteta;
+        return isDovoljeno(si.ros.RosKasa.models.PraviceConsts.SLahkoPreklopiCenik);
     }
     public boolean isCena2PreklopOff() { return cena2PreklopOff; }
     public boolean isOdpriVseRacune() { return odpriVseRacune; }
@@ -2767,6 +2804,11 @@ public class Globals {
                     p.setCenaNabavna(p.getCenaNabavna() != null ? p.getCenaNabavna().add(procent) : procent);
                 }
             } else if (znesek != null && znesek.compareTo(BigDecimal.ZERO) > 0) {
+                BigDecimal lojObst = p.getZnesekLojalnost() != null ? p.getZnesekLojalnost().abs() : BigDecimal.ZERO;
+                BigDecimal razpolozljivo = polnaVrednost.subtract(postojeciPopust).subtract(lojObst);
+                if (razpolozljivo.compareTo(BigDecimal.ZERO) < 0) {
+                    razpolozljivo = BigDecimal.ZERO;
+                }
                 if (i == aktivne.size() - 1) {
                     vrsticaPopust = preostaliZnesekPopusta;
                 } else if (skupajBruto.compareTo(BigDecimal.ZERO) > 0) {
@@ -2775,13 +2817,13 @@ public class Globals {
                         vrsticaPopust = preostaliZnesekPopusta;
                     }
                 }
-                if (vrsticaPopust.compareTo(polnaVrednost) > 0) {
-                    vrsticaPopust = polnaVrednost;
+                if (vrsticaPopust.compareTo(razpolozljivo) > 0) {
+                    vrsticaPopust = razpolozljivo;
                 }
                 preostaliZnesekPopusta = preostaliZnesekPopusta.subtract(vrsticaPopust);
                 noviZnesekPopust = postojeciPopust.add(vrsticaPopust);
-                if (polnaVrednost.compareTo(BigDecimal.ZERO) > 0 && vrsticaPopust.compareTo(BigDecimal.ZERO) > 0) {
-                    BigDecimal eqProc = vrsticaPopust.multiply(BigDecimal.valueOf(100)).divide(polnaVrednost, 2, java.math.RoundingMode.HALF_UP);
+                if (polnaVrednost.compareTo(BigDecimal.ZERO) > 0 && noviZnesekPopust.compareTo(BigDecimal.ZERO) > 0) {
+                    BigDecimal eqProc = noviZnesekPopust.multiply(BigDecimal.valueOf(100)).divide(polnaVrednost, 2, java.math.RoundingMode.HALF_UP);
                     p.setCenaNabavna(eqProc);
                 }
             }
@@ -2804,9 +2846,437 @@ public class Globals {
             skupniPopust = skupniPopust.add(vrsticaPopust);
         }
 
+        // Če je pri zneskovnem popustu na zadnji postavki ostal preostanek (ker je bila zadnja postavka manjša),
+        // ga razporedi nazaj po predhodnih aktivnih postavkah z razpoložljivo osnovo.
+        if (preostaliZnesekPopusta.compareTo(BigDecimal.ZERO) > 0) {
+            for (int i = aktivne.size() - 1; i >= 0 && preostaliZnesekPopusta.compareTo(BigDecimal.ZERO) > 0; i--) {
+                PozicijaTp p = aktivne.get(i);
+                BigDecimal polna = p.getZnesek() != null ? p.getZnesek() : BigDecimal.ZERO;
+                BigDecimal obstPop = p.getZnesekPopust() != null ? p.getZnesekPopust() : BigDecimal.ZERO;
+                BigDecimal loj = p.getZnesekLojalnost() != null ? p.getZnesekLojalnost().abs() : BigDecimal.ZERO;
+                BigDecimal prosto = polna.subtract(obstPop).subtract(loj);
+                if (prosto.compareTo(BigDecimal.ZERO) > 0) {
+                    BigDecimal dodaj = preostaliZnesekPopusta.compareTo(prosto) <= 0 ? preostaliZnesekPopusta : prosto;
+                    BigDecimal novPop = obstPop.add(dodaj);
+                    p.setZnesekPopust(novPop);
+                    if (polna.compareTo(BigDecimal.ZERO) > 0) {
+                        p.setCenaNabavna(novPop.multiply(BigDecimal.valueOf(100)).divide(polna, 2, java.math.RoundingMode.HALF_UP));
+                    }
+                    BigDecimal neto = polna.subtract(novPop).subtract(loj);
+                    if (p.getStopnjaDavka() > 0 && neto.compareTo(BigDecimal.ZERO) > 0) {
+                        double dp = p.getStopnjaDavka();
+                        p.setZnesekDavka(neto.multiply(BigDecimal.valueOf(dp)).divide(BigDecimal.valueOf(100.0 + dp), 4, java.math.RoundingMode.HALF_UP));
+                    } else if (neto.compareTo(BigDecimal.ZERO) <= 0) {
+                        p.setZnesekDavka(BigDecimal.ZERO);
+                    }
+                    preostaliZnesekPopusta = preostaliZnesekPopusta.subtract(dodaj);
+                    skupniPopust = skupniPopust.add(dodaj);
+                }
+            }
+        }
+
         racun.posodobiZnesekIzNarocila();
         racun.preracunajVsote();
-        return skupniPopust;
+        return skupniPopust.setScale(2, java.math.RoundingMode.HALF_UP);
+    }
+
+    /**
+     * Enotna kanonična metoda za dodajanje Popusta 99 na račun (ročni Popust 99 v Plačilih in Naročilih,
+     * akcijski popust kupon TIP_AKCIJE = 3, plačilna metoda 26 = popust kupon, rabat partnerja in CRM popust).
+     *
+     * Na enem mestu izvede:
+     * 1. Pripravo __OriginalObject pred spremembo.
+     * 2. Razporeditev popusta (% ali €) na postavke RACPOZIC (popustNaRacun) in izračun RACGLAVA.ZNESEK.
+     * 3. Kreiranje zapisa PlaciloTp z PLACILO_ID = 99, ZNESEK = dejanski popust (RACPLACI.ZNESEK > 0),
+     *    DELNI_ZNESEK = 0, STATUS = odstotek (2 decimalki) ter izbirnimi AKCIJA_ID, KUPON_ID in BON_ID.
+     * 4. Normalizacijo glave računa in zastavice _NeNarocaj na že oddanih postavkah.
+     *
+     * @return Ustvarjeni PlaciloTp (PLACILO_ID = 99) ali null, če je izračunani popust <= 0.
+     */
+    public PlaciloTp dodajPopust99NaRacun(RacunTp racun,
+                                          BigDecimal procent,
+                                          BigDecimal znesek,
+                                          Integer akcijaId,
+                                          String kuponId,
+                                          String bonId,
+                                          int fallbackFPosId) {
+        if (racun == null || racun.getRacPozic() == null || racun.getRacPozic().isEmpty()) {
+            return null;
+        }
+        if (racun.getOriginalObject() == null) {
+            racun.setOriginalObject(racun.deepCopy());
+        }
+
+        BigDecimal origNetoPredPopustom = racun.izracunajSumoNarocila();
+        BigDecimal origPopust99Znesek = popust99NaRacunuZnesek(racun);
+        BigDecimal placanoRac = racun.getPlacano() != null ? racun.getPlacano() : BigDecimal.ZERO;
+
+        BigDecimal totalPopust = popustNaRacun(racun, procent, znesek);
+        if (totalPopust == null || totalPopust.compareTo(BigDecimal.ZERO) <= 0) {
+            return null;
+        }
+        totalPopust = totalPopust.setScale(2, java.math.RoundingMode.HALF_UP);
+
+        BigDecimal statusProcent;
+        if (procent != null && procent.compareTo(BigDecimal.ZERO) > 0) {
+            statusProcent = procent.setScale(2, java.math.RoundingMode.HALF_UP);
+        } else {
+            BigDecimal osnova = popust99Proporcialno
+                    ? origNetoPredPopustom.subtract(placanoRac)
+                    : origNetoPredPopustom.add(origPopust99Znesek).subtract(placanoRac);
+            if (osnova.compareTo(BigDecimal.ZERO) <= 0) {
+                osnova = origNetoPredPopustom;
+            }
+            statusProcent = osnova.compareTo(BigDecimal.ZERO) > 0
+                    ? totalPopust.multiply(BigDecimal.valueOf(100)).divide(osnova, 2, java.math.RoundingMode.HALF_UP)
+                    : BigDecimal.ZERO;
+            if (statusProcent.compareTo(BigDecimal.valueOf(100)) > 0) {
+                statusProcent = BigDecimal.valueOf(100).setScale(2, java.math.RoundingMode.HALF_UP);
+            }
+        }
+
+        if (racun.getRacPlaci() == null) {
+            racun.setRacPlaci(new ArrayList<>());
+        }
+        int nextPozId = -1;
+        for (PlaciloTp p : racun.getRacPlaci()) {
+            if (p != null && p.getPozicijaId() <= nextPozId) {
+                nextPozId = p.getPozicijaId() - 1;
+            }
+        }
+
+        PlaciloTp pl99 = new PlaciloTp(racun.getRacunId(), 99, totalPopust);
+        pl99.setPlaciloId(99);
+        pl99.setZnesek(totalPopust);
+        pl99.setDelniZnesek(BigDecimal.ZERO); // popusti.md & Delphi: pri PLACILO_ID=99 je DELNI_ZNESEK=0, popust je v ZNESEK
+        pl99.setStatus(statusProcent);
+        pl99.setPozicijaId(nextPozId);
+        pl99.setVerzijaZapisa(0);
+        pl99.setRowDeleted(false);
+        pl99.setOriginalObject(null);
+        if (akcijaId != null && akcijaId > 0) {
+            pl99.setAkcijaId(akcijaId);
+        }
+        if (kuponId != null && !kuponId.trim().isEmpty()) {
+            pl99.setKuponId(kuponId.trim());
+        }
+        if (bonId != null && !bonId.trim().isEmpty()) {
+            pl99.setBonId(bonId.trim());
+        }
+
+        int tocId = (racun.getTocilnicaId() != null && racun.getTocilnicaId() > 0)
+                ? racun.getTocilnicaId()
+                : (this.tocilnicaId != null && this.tocilnicaId > 0 ? this.tocilnicaId : 0);
+        pl99.setTocilnicaId(tocId);
+
+        if (racun.getRacunId() > 0) {
+            for (PozicijaTp p : racun.getRacPozic()) {
+                if (p != null) p.setNeNarocaj(true);
+            }
+        }
+        if (racun.getStatus() <= 0) {
+            racun.setStatus(1);
+        }
+        int resolvedFPosId = fallbackFPosId > 0
+                ? fallbackFPosId
+                : (racun.getfPosId() != null && racun.getfPosId() > 0
+                    ? racun.getfPosId()
+                    : (this.fPosId != null && this.fPosId > 0 ? this.fPosId : 0));
+        racun.setfPosId(resolvedFPosId);
+        int resolvedProstorId = (racun.getfPoslovniProstorId() != null && racun.getfPoslovniProstorId() > 0)
+                ? racun.getfPoslovniProstorId()
+                : (this.fPoslovniProstorId != null && this.fPoslovniProstorId > 0 ? this.fPoslovniProstorId : 0);
+        racun.setfPoslovniProstorId(resolvedProstorId);
+        if (tocId > 0) {
+            racun.setTocilnicaId(tocId);
+        }
+        if (racun.getKasiral() == null || racun.getKasiral() <= 0) {
+            racun.setKasiral(getTekocaOsebaId());
+        }
+        if (racun.getTipRacuna() == null || racun.getTipRacuna() <= 0) {
+            racun.setTipRacuna(1);
+        }
+        if (racun.getStPogrinjkov() == null || racun.getStPogrinjkov() <= 0) {
+            racun.setStPogrinjkov(1);
+        }
+        if (racun.getStKopij() == null) {
+            racun.setStKopij(0);
+        }
+
+        racun.getRacPlaci().add(pl99);
+        racun.posodobiZnesekIzNarocila();
+        racun.preracunajVsote();
+        return pl99;
+    }
+
+    /**
+     * Delphi Popust99NaRacunuZnesek: vsota ZNESEK_POPUST na aktivnih postavkah računa.
+     */
+    public BigDecimal popust99NaRacunuZnesek(RacunTp racun) {
+        BigDecimal sum = BigDecimal.ZERO;
+        if (racun == null || racun.getRacPozic() == null) return sum;
+        for (PozicijaTp p : racun.getRacPozic()) {
+            if (p != null && !p.isRowDeleted() && p.getZnesekPopust() != null) {
+                sum = sum.add(p.getZnesekPopust().abs());
+            }
+        }
+        return sum;
+    }
+
+    /**
+     * Enotni izračun skupnega popusta računa (za prikaz v UI in izpis na računu):
+     * Sešteje ZNESEK_POPUST in ZNESEK_LOJALNOST na aktivnih postavkah RACPOZIC (skladno z Delphi PrintAll.pas).
+     * Zapise PLACILO_ID = 99 v RACPLACI uporabi zgolj kot fallback, če na postavkah ZNESEK_POPUST ni bil podan
+     * (nikoli ne prišteva p99 dvojno k že razporejenemu ZNESEK_POPUST na postavkah!).
+     */
+    public BigDecimal izracunajSkupniPopustRacuna(RacunTp racun) {
+        if (racun == null) return BigDecimal.ZERO;
+        BigDecimal pozicPopust = BigDecimal.ZERO;
+        BigDecimal pozicLojalnost = BigDecimal.ZERO;
+        if (racun.getRacPozic() != null) {
+            for (PozicijaTp p : racun.getRacPozic()) {
+                if (p != null && !p.isRowDeleted()) {
+                    if (p.getZnesekPopust() != null) {
+                        pozicPopust = pozicPopust.add(p.getZnesekPopust().abs());
+                    }
+                    if (p.getZnesekLojalnost() != null) {
+                        pozicLojalnost = pozicLojalnost.add(p.getZnesekLojalnost().abs());
+                    }
+                }
+            }
+        }
+        if (pozicPopust.compareTo(BigDecimal.ZERO) == 0 && racun.getRacPlaci() != null) {
+            BigDecimal pl99Sum = BigDecimal.ZERO;
+            for (PlaciloTp pl : racun.getRacPlaci()) {
+                if (pl != null && !pl.isRowDeleted() && pl.getPlaciloId() == 99) {
+                    BigDecimal p99 = (pl.getZnesek() != null && pl.getZnesek().compareTo(BigDecimal.ZERO) != 0)
+                            ? pl.getZnesek().abs()
+                            : (pl.getDelniZnesek() != null ? pl.getDelniZnesek().abs() : BigDecimal.ZERO);
+                    pl99Sum = pl99Sum.add(p99);
+                }
+            }
+            pozicPopust = pl99Sum;
+        }
+        return pozicPopust.add(pozicLojalnost);
+    }
+
+    /**
+     * Enotno preverjanje, ali je na računu že prisoten pozicijski popust ali Popust 99.
+     */
+    public boolean imaPopustNaRacunu(RacunTp racun) {
+        if (racun == null) return false;
+        if (racun.getRacPozic() != null) {
+            for (PozicijaTp p : racun.getRacPozic()) {
+                if (p != null && !p.isRowDeleted()
+                        && p.getZnesekPopust() != null
+                        && p.getZnesekPopust().compareTo(BigDecimal.ZERO) > 0) {
+                    return true;
+                }
+            }
+        }
+        if (racun.getRacPlaci() != null) {
+            for (PlaciloTp pl : racun.getRacPlaci()) {
+                if (pl != null && !pl.isRowDeleted() && pl.getPlaciloId() == 99) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Enotno preverjanje, ali je način plačila fiskalen (NACPLAC.FISKALNO == 1).
+     */
+    public boolean isPlaciloFiskalno(int plId) {
+        if (plId == 99) return false;
+        NacPlacTp np = getPlaciloById(plId);
+        if (np != null && np.getFiskalno() != null) {
+            return np.getFiskalno() == 1;
+        }
+        return plId == 1 || plId == 2 || plId == 3 || plId == 399;
+    }
+
+    /**
+     * Preveri, ali račun vsebuje vsaj eno aktivno fiskalno plačilo (brez Popusta 99).
+     */
+    public boolean imaFiskalnoPlaciloNaRacunu(RacunTp racun) {
+        if (racun == null || racun.getRacPlaci() == null) return false;
+        for (PlaciloTp p : racun.getRacPlaci()) {
+            if (p != null && !p.isRowDeleted() && p.getPlaciloId() != 99 && isPlaciloFiskalno(p.getPlaciloId())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Enotni izračun začetnega datuma (OD_DATUM) za getRacuniSeznam.
+     */
+    public String calculateOdDatum(int dniNazaj) {
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.add(java.util.Calendar.DAY_OF_MONTH, -Math.max(1, dniNazaj));
+        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd'T'00:00:00", Locale.getDefault());
+        return sdf.format(cal.getTime());
+    }
+
+    /**
+     * Izračuna začetni datum/uro za omejitev vidnosti izpisanih računov v minutah
+     * (Delphi FormKasaMobile.pas:21794: IncMinute(Now, -IzpisaniVidniDo) za natakarje brez SVidiVseRacune).
+     */
+    public String calculateOdDatumMinut(int minutNazaj) {
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.add(java.util.Calendar.MINUTE, -Math.max(1, minutNazaj));
+        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.getDefault());
+        return sdf.format(cal.getTime());
+    }
+
+    /**
+     * Enotna uskladitev vrnjenega računa s strežnika (setRacun / getRacun / akcijaSetLojalnost)
+     * z lokalnim stanjem pred klicem:
+     * - ohrani RACPOZIC / RACPLACI / PLACANO / FISKALIZACIJA, če jih strežnik ni vrnil,
+     * - pri zapisih PLACILO_ID = 99 ohrani/rekonstruira RACPLACI.ZNESEK, AKCIJA_ID, KUPON_ID, BON_ID in STATUS,
+     *   da kasnejši setRacun ob plačilu nikoli ne pošlje praznega ZNESEK v bazo,
+     * - dopolni nazive artiklov iz predpomnilnika cenika in preračuna RACGLAVA.ZNESEK ter PLACANO,
+     * - po želji osveži enonivojski __OriginalObject posnetek.
+     */
+    public RacunTp uskladiVrnjenRacun(RacunTp returned, RacunTp previous, boolean refreshOriginalSnapshots) {
+        if (returned == null) return previous;
+
+        if ((returned.getRacPozic() == null || returned.getRacPozic().isEmpty())
+                && previous != null && previous.getRacPozic() != null && !previous.getRacPozic().isEmpty()) {
+            returned.setRacPozic(previous.getRacPozic());
+        }
+        if (returned.getRacPlaci() == null) {
+            returned.setRacPlaci(new ArrayList<>());
+        }
+        if (returned.getRacPlaci().isEmpty()
+                && previous != null && previous.getRacPlaci() != null && !previous.getRacPlaci().isEmpty()) {
+            // Če je imel previous aktivna plačila/popuste, strežnik pa je vrnil prazen seznam (npr. status-only), ohrani
+            boolean prevHadActive = false;
+            for (PlaciloTp p : previous.getRacPlaci()) {
+                if (p != null && !p.isRowDeleted()) {
+                    prevHadActive = true;
+                    break;
+                }
+            }
+            if (prevHadActive) {
+                returned.setRacPlaci(previous.getRacPlaci());
+            }
+        }
+
+        // Uskladitev zapisov PLACILO_ID = 99 (Popust 99 / Popust kupon TIP 3 / Metoda 26):
+        // zagotovi, da RACPLACI.ZNESEK ni nikoli 0 ali izgubljen v lokalnem modelu in __OriginalObject.
+        List<PlaciloTp> prev99List = new ArrayList<>();
+        if (previous != null && previous.getRacPlaci() != null) {
+            for (PlaciloTp pp : previous.getRacPlaci()) {
+                if (pp != null && !pp.isRowDeleted() && pp.getPlaciloId() == 99) {
+                    prev99List.add(pp);
+                }
+            }
+        }
+        List<PlaciloTp> ret99List = new ArrayList<>();
+        for (PlaciloTp rp : returned.getRacPlaci()) {
+            if (rp != null && !rp.isRowDeleted() && rp.getPlaciloId() == 99) {
+                ret99List.add(rp);
+            }
+        }
+        for (int idx = 0; idx < ret99List.size(); idx++) {
+            PlaciloTp rp = ret99List.get(idx);
+            rp.setDelniZnesek(BigDecimal.ZERO);
+            PlaciloTp match = null;
+            for (PlaciloTp pp : prev99List) {
+                if (rp.getPozicijaId() > 0 && pp.getPozicijaId() == rp.getPozicijaId()) {
+                    match = pp;
+                    break;
+                }
+                if (!rp.getKuponId().isEmpty() && rp.getKuponId().equalsIgnoreCase(pp.getKuponId())) {
+                    match = pp;
+                    break;
+                }
+            }
+            if (match == null && idx < prev99List.size()) {
+                match = prev99List.get(idx);
+            }
+            if (match != null) {
+                if ((rp.getZnesek() == null || rp.getZnesek().compareTo(BigDecimal.ZERO) == 0)
+                        && match.getZnesek() != null && match.getZnesek().compareTo(BigDecimal.ZERO) != 0) {
+                    rp.setZnesek(match.getZnesek());
+                }
+                if ((rp.getStatus() == null || rp.getStatus().compareTo(BigDecimal.ZERO) == 0)
+                        && match.getStatus() != null && match.getStatus().compareTo(BigDecimal.ZERO) != 0) {
+                    rp.setStatus(match.getStatus());
+                }
+                if ((rp.getAkcijaId() == null || rp.getAkcijaId() == 0)
+                        && match.getAkcijaId() != null && match.getAkcijaId() > 0) {
+                    rp.setAkcijaId(match.getAkcijaId());
+                }
+                if (rp.getKuponId().isEmpty() && !match.getKuponId().isEmpty()) {
+                    rp.setKuponId(match.getKuponId());
+                }
+                if (rp.getBonId().isEmpty() && !match.getBonId().isEmpty()) {
+                    rp.setBonId(match.getBonId());
+                }
+            }
+            if ((rp.getZnesek() == null || rp.getZnesek().compareTo(BigDecimal.ZERO) == 0) && ret99List.size() == 1) {
+                BigDecimal sumPozPop = popust99NaRacunuZnesek(returned);
+                if (sumPozPop.compareTo(BigDecimal.ZERO) > 0) {
+                    rp.setZnesek(sumPozPop.setScale(2, java.math.RoundingMode.HALF_UP));
+                }
+            }
+        }
+
+        if (returned.getRacPlaci().isEmpty()
+                && (returned.getPlacano() == null || returned.getPlacano().compareTo(BigDecimal.ZERO) == 0)
+                && previous != null && previous.getPlacano() != null && previous.getPlacano().compareTo(BigDecimal.ZERO) > 0) {
+            returned.setPlacano(previous.getPlacano());
+        }
+        if (returned.getFiskalizacija() == null && previous != null && previous.getFiskalizacija() != null) {
+            returned.setFiskalizacija(previous.getFiskalizacija());
+        }
+
+        if (returned.getRacPozic() != null && !returned.getRacPozic().isEmpty()) {
+            for (PozicijaTp p : returned.getRacPozic()) {
+                if (p != null && (p.getNaziv() == null || p.getNaziv().trim().isEmpty())
+                        && p.getNivo4Id() != null && p.getNivo4Id() > 0) {
+                    String lookupName = findNazivByNivo4Id(p.getNivo4Id());
+                    if (lookupName != null && !lookupName.trim().isEmpty()) {
+                        p.setNaziv(lookupName.trim());
+                    }
+                }
+            }
+            returned.posodobiZnesekIzNarocila();
+        } else if ((returned.getZnesek() == null || returned.getZnesek().compareTo(BigDecimal.ZERO) == 0)
+                && previous != null && previous.getZnesek() != null && previous.getZnesek().compareTo(BigDecimal.ZERO) != 0) {
+            returned.setZnesek(previous.getZnesek());
+        }
+
+        returned.preracunajVsote();
+
+        if (refreshOriginalSnapshots && returned.getRacunId() > 0) {
+            if (returned.getRacPozic() != null) {
+                for (PozicijaTp p : returned.getRacPozic()) {
+                    if (p != null) {
+                        PozicijaTp pSnap = p.deepCopy();
+                        pSnap.setOriginalObject(null);
+                        p.setOriginalObject(pSnap);
+                    }
+                }
+            }
+            if (returned.getRacPlaci() != null) {
+                for (PlaciloTp pl : returned.getRacPlaci()) {
+                    if (pl != null) {
+                        PlaciloTp plSnap = pl.deepCopy();
+                        plSnap.setOriginalObject(null);
+                        pl.setOriginalObject(plSnap);
+                    }
+                }
+            }
+            RacunTp origSnap = returned.deepCopy();
+            origSnap.setOriginalObject(null);
+            returned.setOriginalObject(origSnap);
+        }
+
+        return returned;
     }
 
     /**
@@ -2861,6 +3331,14 @@ public class Globals {
         if (osebe != null) {
             this.cachedOsebje.clear();
             this.cachedOsebje.addAll(osebe);
+            if (this.tekocaOseba != null && this.tekocaOsebaId > 0) {
+                for (OsebaTp o : this.cachedOsebje) {
+                    if (o != null && o.getOsebaId() == this.tekocaOsebaId) {
+                        this.tekocaOseba = o;
+                        break;
+                    }
+                }
+            }
         }
         if (prioritete != null) {
             this.cachedPrioritete.clear();
@@ -2895,7 +3373,10 @@ public class Globals {
     }
 
     public synchronized int getVlogaOsebe() {
-        return vlogaOsebe;
+        if (isDovoljeno(si.ros.RosKasa.models.PraviceConsts.SVidiVseRacune) || odpriVseRacune) {
+            return Math.max(4, vlogaOsebe);
+        }
+        return Math.min(3, vlogaOsebe);
     }
 
     public synchronized int getMaxPopOseba() {
@@ -2982,29 +3463,59 @@ public class Globals {
         return n1.equalsIgnoreCase(n2);
     }
 
+    /**
+     * Centralno preverjanje projektnih prioritet osebe (100-% usklajeno z Delphi TdmGisOrder.OsebiDovoljeno,
+     * glej tudi docs/01_NAVODILA_INSTALACIJA.md, poglavji 5 in 6, ter PraviceConsts.java).
+     *
+     * PRAVILA PREVERJANJA PRIORITET IN PRIVILEGIJEV V ROSKASA:
+     * 1. Brez XXL / ADMIN obvoda:
+     *    Polje OSEBJE.PRIVILEGIJI ("XXL") ali ODDELEK ("ADMIN") NE zaobide tabele prioritet.
+     *    Vsaka pravica (vključno z negativnimi omejitvami poz=24 in poz=28) se bere izključno iz
+     *    PRIORITETE_PROJEKTOV (1-based POZICIJA_ID) -> OsebaTp.getPravice().charAt(pozicijaId - 1) == '1'.
+     * 2. OSEBJE.PRIORITETA -> getMaxPopOseba() (0..100 %):
+     *    Najvišji dovoljeni % ročnega popusta operaterja (Popust99Dialog v NarocilaFragment/PlacilaFragment
+     *    in % popusta na postavki v RacpozicEditDialog). Vrednost 0 pomeni 0 % (ročni popust ni dovoljen).
+     * 3. VlogaOsebe -> getVlogaOsebe():
+     *    Nivo >= 4 se prizna le, če ima oseba dejansko pravico SVidiVseRacune (poz=4) ali VIDNIVSIRACUNI=D.
+     * 4. Hierarhija branja MOBINI (loadFromMobileSetup + RosKasaSoapClient.getAppConfig):
+     *    1) MOBINI0 = MOBILE_SETUP.MOBINI za MOBILE_SETUP_ID = 0 (<MOBINI0> oz. getAppConfig(0, token)),
+     *    2) MOBINI  = MOBILE_SETUP.MOBINI za aktivni MOBILE_SETUP,
+     *    3) MOBINI2 = MOBILE.MOBINI za konkretni MOBILE_ID (npr. mobile_id = 6).
+     *    Prazne vrednosti ("vrednost": "") se preskočijo in nikoli ne prepišejo predhodnega nivoja.
+     *
+     * REFERENČNA MAPA AKTIVNIH PRIORITET (PRIORITETE_PROJEKTOV, PROJEKT_ID = 5):
+     * - poz=1  SLahkoStorniraRacun              -> RacuniFragment (storno zaključenega računa STATUS=2/4)
+     * - poz=2  SLahkoStorniraPozicijoRacuna     -> nadomeščena s poz=9 (neoddane pozicije POZICIJA_ID<=0 lahko briše vsak)
+     * - poz=3  SLahkoBrisePozicijePlacil        -> PlacilaFragment (btnBrisanje plačil/popustov)
+     * - poz=4  SVidiVseRacune                   -> MizeFragment, NarocilaFragment, RacuniFragment (vsi računi 1/2/4, brez IZPISANIVIDNIDO v min, vsi Obračunani)
+     * - poz=5  SLahkoPonovnoIzpiseRacun         -> RacuniFragment (ponovni izpis kopije STATUS>=2 nad MAXIZPISOVRACUNA, lastni Obračunani)
+     * - poz=6  SLahkoPozeneObracun              -> RacuniFragment.izvediObracun (+ OBRACUNANDROID=D na Androidu; OBRACUNDOVOLJEN privzeto true, izklopi le =N)
+     * - poz=7  SLahkoPreklopiCenik              -> Globals.isLahkoPreklopiCenik, NarocilaFragment (btnPreklopiCenik Cena 1/2)
+     * - poz=8  SIzvedeKompletenFinancniPregled  -> RacuniFragment.izvediPrintInkaso (celotni inkaso obrata, osebaId=0)
+     * - poz=9  SStorniraPoslanoNarocilo         -> Globals.isStornoPoslanegaNarocilaDovoljen, NarocilaFragment, RacpozicEditDialog (briši / -1 / manjša kol.), RacuniFragment (+ OVERRIDESTORNOPOSLAN=D)
+     * - poz=15 SIzvedeFinancniPregled           -> RacuniFragment.izvediPrintInkaso (lastni inkaso operaterja)
+     * - poz=20 SLahkoDelaSKaso                  -> LoginFragment.potrdiPrijavoOsebe (obvezna pravica za PIN/NFC prijavo)
+     * - poz=24 SpreprecimEditStornoPozicij      -> RacuniFragment / NarocilaFragment (omejitev: nov račun iz storna zaklenjen z UREJAMSTORNO=0)
+     * - poz=28 SPreprecimOdpiranjeCenika        -> NarocilaFragment (omejitev: blokira preklop btnCenikTipke na prosti seznam cenika)
+     * - poz=29 SUporabaCRMSistema               -> PlacilaFragment (btnCrm skupaj s CRMAKTIVEN=D)
+     * - poz=30 SVidiVsaNarocila                 -> MizeFragment, RacuniFragment (vsa odprta naročila STATUS=1), NarocilaFragment (vnos cene pri -1/-2)
+     * - Ostale pozicije (10..14, 16..19, 21..23, 25..27) so rezervirane za stacionarno blagajno / BackOffice / VKR.
+     */
     public synchronized boolean osebiDovoljeno(int osebaId, String pravicaCaption) {
         if (pravicaCaption == null || pravicaCaption.trim().isEmpty()) return false;
         OsebaTp oseba = null;
-        if (tekocaOseba != null && tekocaOseba.getOsebaId() == osebaId) {
-            oseba = tekocaOseba;
-        } else {
-            for (OsebaTp o : cachedOsebje) {
-                if (o.getOsebaId() == osebaId) {
-                    oseba = o;
-                    break;
-                }
+        for (OsebaTp o : cachedOsebje) {
+            if (o != null && o.getOsebaId() == osebaId) {
+                oseba = o;
+                break;
             }
+        }
+        if (oseba == null && tekocaOseba != null && tekocaOseba.getOsebaId() == osebaId) {
+            oseba = tekocaOseba;
         }
         if (oseba == null) return false;
 
-        // Admin ima vse pravice (razen restriktivnih omejitev kot je SpreprecimEditStornoPozicij, ki zahtevajo eksplicitno nastavitev bita)
-        if (!isPravicaCaptionMatch(si.ros.RosKasa.models.PraviceConsts.SpreprecimEditStornoPozicij, pravicaCaption)) {
-            if ("XXL".equalsIgnoreCase(oseba.getPrivilegiji()) || "ADMIN".equalsIgnoreCase(oseba.getOddelek())) {
-                return true;
-            }
-        }
-
-        // Poišči POZICIJA_ID v PRIORITETE_PROJEKTOV
+        // Strogo preverjanje v PRIORITETE_PROJEKTOV + OsebaTp.Pravice (100-% enako kot Delphi TdmGisOrder.OsebiDovoljeno, brez XXL obvoda)
         int pozicijaId = -1;
         for (PrioritetaProjektaTp p : cachedPrioritete) {
             if (p != null && p.getCaption() != null && isPravicaCaptionMatch(pravicaCaption, p.getCaption())) {
