@@ -41,7 +41,8 @@
             android:layout_height="46dp"
             android:layout_weight="1"
             android:background="#263238"
-            android:hint="Številka kupona..."
+            android:hint="ŠTEVILKA KUPONA..."
+            android:textAllCaps="true"
             android:textColor="#FFFFFF"
             android:textColorHint="#78909C"
             android:textSize="15sp"
@@ -49,7 +50,7 @@
             android:paddingEnd="12dp"
             android:singleLine="true"
             android:imeOptions="actionSearch"
-            android:inputType="textNoSuggestions" />
+            android:inputType="textCapCharacters|textNoSuggestions" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnQrScan"

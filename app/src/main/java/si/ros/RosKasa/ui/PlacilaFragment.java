@@ -838,7 +838,12 @@ public class PlacilaFragment extends Fragment {
                 && currentRacun != null && currentRacun.getPlacano() != null && currentRacun.getPlacano().compareTo(BigDecimal.ZERO) > 0) {
             returned.setPlacano(currentRacun.getPlacano());
         }
-        if (currentRacun != null && currentRacun.getZnesek() != null && currentRacun.getZnesek().compareTo(BigDecimal.ZERO) > 0) {
+        // RACGLAVA.ZNESEK mora VEDNO ustrezati sumi aktivnih postavk (Cena*Kol*EP - ZnesekPopust - ZnesekLojalnost).
+        // Ne prepisuj vrnjenega ZNESEK s starim currentRacun.getZnesek() (npr. po uveljavitvi kupona za popust v AkcijeKuponiDialog)!
+        if (returned.getRacPozic() != null && !returned.getRacPozic().isEmpty()) {
+            returned.posodobiZnesekIzNarocila();
+        } else if ((returned.getZnesek() == null || returned.getZnesek().compareTo(BigDecimal.ZERO) == 0)
+                && currentRacun != null && currentRacun.getZnesek() != null && currentRacun.getZnesek().compareTo(BigDecimal.ZERO) != 0) {
             returned.setZnesek(currentRacun.getZnesek());
         }
         if (returned.getRacPozic() != null) {
@@ -1139,7 +1144,10 @@ public class PlacilaFragment extends Fragment {
                     if (returned.getFiskalizacija() == null && currentRacun.getFiskalizacija() != null) {
                         returned.setFiskalizacija(currentRacun.getFiskalizacija());
                     }
-                    if (currentRacun.getZnesek() != null && currentRacun.getZnesek().compareTo(BigDecimal.ZERO) > 0) {
+                    if (returned.getRacPozic() != null && !returned.getRacPozic().isEmpty()) {
+                        returned.posodobiZnesekIzNarocila();
+                    } else if ((returned.getZnesek() == null || returned.getZnesek().compareTo(BigDecimal.ZERO) == 0)
+                            && currentRacun.getZnesek() != null && currentRacun.getZnesek().compareTo(BigDecimal.ZERO) != 0) {
                         returned.setZnesek(currentRacun.getZnesek());
                     }
                     racunZaTisk = returned;
@@ -2767,10 +2775,7 @@ public class PlacilaFragment extends Fragment {
                 mainHandler.post(() -> {
                     enableEkran();
                     if (result != null && result.getRacGlava() != null) {
-                        currentRacun = result.getRacGlava();
-                        Globals.getInstance().setCurrentRacun(currentRacun);
-                        prefs.setActiveRacunId(currentRacun.getRacunId());
-                        populatePlacilaListFromCurrentRacun();
+                        posodobiRacunIzStreznik(result.getRacGlava());
                         String msg = bonitetniRazred > 0
                                 ? "Lojalnostni popust (razred " + bonitetniRazred + ") uspešno uveljavljen!"
                                 : "Lojalnostni popust uspešno odstranjen!";
@@ -3209,7 +3214,10 @@ public class PlacilaFragment extends Fragment {
                         returned.setFiskalizacija(currentRacun.getFiskalizacija());
                     }
                     // 100% KONTROLA: RACGLAVA.ZNESEK je vedno suma narocila in se NIKOLI ne spreminja!
-                    if (currentRacun.getZnesek() != null && currentRacun.getZnesek().compareTo(BigDecimal.ZERO) > 0) {
+                    if (returned.getRacPozic() != null && !returned.getRacPozic().isEmpty()) {
+                        returned.posodobiZnesekIzNarocila();
+                    } else if ((returned.getZnesek() == null || returned.getZnesek().compareTo(BigDecimal.ZERO) == 0)
+                            && currentRacun.getZnesek() != null && currentRacun.getZnesek().compareTo(BigDecimal.ZERO) != 0) {
                         returned.setZnesek(currentRacun.getZnesek());
                     }
                     racunZaTisk = returned;

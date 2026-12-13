@@ -489,6 +489,34 @@ public class PrintDataHandler {
         Log.d(TAG, diagAkcije);
         globals.vpisiKronologijoDebugL2(diagAkcije);
 
+        // Naziv koriščene akcije na glavi računa (TIP 1, 2, 4) in/ali na plačilih (TIP 3) — tudi pri ponovnem izpisu!
+        if (isAkcije && hasServer) {
+            try {
+                if (racun.getAkcijaId() != null && racun.getAkcijaId() > 0) {
+                    AkcijaTp an = RosKasaSoapClient.akcijaNaziv(serverUrl, token, racun.getAkcijaId());
+                    if (an != null) {
+                        data.setAkcijaNaziv(an.getNaziv());
+                        data.setAkcijaTipNaziv(an.getTipNaziv());
+                        data.putAkcijaNazivForId(racun.getAkcijaId(), an.getNaziv());
+                    }
+                }
+                if (racun.getRacPlaci() != null) {
+                    for (PlaciloTp pl : racun.getRacPlaci()) {
+                        if (pl != null && !pl.isRowDeleted() && pl.getAkcijaId() != null && pl.getAkcijaId() > 0) {
+                            if (data.getAkcijaNazivForId(pl.getAkcijaId()).isEmpty()) {
+                                AkcijaTp anPl = RosKasaSoapClient.akcijaNaziv(serverUrl, token, pl.getAkcijaId());
+                                if (anPl != null) {
+                                    data.putAkcijaNazivForId(pl.getAkcijaId(), anPl.getNaziv());
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "retrievePrintData napaka akcijaNaziv R:" + racId + ": " + e.getMessage());
+            }
+        }
+
         if (!isAkcije) {
             String razlog = "Akcije preskocene R:" + racId + ": AKCIJE niso omogocene v nastavitvah (isAkcije=false).";
             Log.d(TAG, razlog);
@@ -511,15 +539,6 @@ public class PrintDataHandler {
             globals.vpisiKronologijoDebugL2(razlog);
         } else {
             try {
-                // 1. Naziv akcije, če je akcija vezana na sam račun
-                if (racun.getAkcijaId() != null && racun.getAkcijaId() > 0) {
-                    AkcijaTp an = RosKasaSoapClient.akcijaNaziv(serverUrl, token, racun.getAkcijaId());
-                    if (an != null) {
-                        data.setAkcijaNaziv(an.getNaziv());
-                        data.setAkcijaTipNaziv(an.getTipNaziv());
-                    }
-                }
-
                 // 2. Klic akcijaSetKuponiRacuna: preveri artikle na računu in KREIRA kupone na strežniku
                 // (v načinu predogleda NE kreiramo novih kuponov, ampak samo preberemo obstoječe z akcijaGet)
                 List<AkcijaTp> kuponi = previewOnly

@@ -137,6 +137,7 @@ public class AkcijeKuponiDialog {
         TextView tvTitle = dialog.findViewById(R.id.tvAkcijaTitle);
         TextView tvSubtitle = dialog.findViewById(R.id.tvAkcijaSubtitle);
         EditText etStKupona = dialog.findViewById(R.id.etStKupona);
+        etStKupona.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.AllCaps()});
         Button btnQrScan = dialog.findViewById(R.id.btnQrScan);
         Button btnGetKupon = dialog.findViewById(R.id.btnGetKupon);
         Button btnGostHotela = dialog.findViewById(R.id.btnGostHotela);
@@ -378,22 +379,39 @@ public class AkcijeKuponiDialog {
             pbLoading.setVisibility(View.VISIBLE);
 
             executor.execute(() -> {
+                String qUpper = prijavaId > 0 ? "" : inputKupon.toUpperCase(Locale.ROOT);
                 RosKasaSoapClient.AkcijaGetResult getRes = RosKasaSoapClient.akcijaGetByKuponOrPrijava(
                         prefs.getServerUrl(), prefs.getToken(),
-                        prijavaId > 0 ? "" : inputKupon,
+                        qUpper,
                         prijavaId,
                         strmId
                 );
+                // Fallback za morebitne male črke v bazi (npr. testni kuponi z malimi črkami), če strežnik primerja case-sensitive
+                if (prijavaId <= 0 && getRes.fault.isEmpty() && getRes.akcije.isEmpty()) {
+                    String qLower = inputKupon.toLowerCase(Locale.ROOT);
+                    if (!qLower.equals(qUpper)) {
+                        RosKasaSoapClient.AkcijaGetResult lowerRes = RosKasaSoapClient.akcijaGetByKuponOrPrijava(
+                                prefs.getServerUrl(), prefs.getToken(),
+                                qLower,
+                                0,
+                                strmId
+                        );
+                        if (lowerRes.fault.isEmpty() && !lowerRes.akcije.isEmpty()) {
+                            getRes = lowerRes;
+                        }
+                    }
+                }
+                final RosKasaSoapClient.AkcijaGetResult finalGetRes = getRes;
 
                 mainHandler.post(() -> {
                     pbLoading.setVisibility(View.GONE);
-                    if (!getRes.fault.isEmpty()) {
-                        showMsg(context, "Napaka akcijaGet: " + getRes.fault);
+                    if (!finalGetRes.fault.isEmpty()) {
+                        showMsg(context, "Napaka akcijaGet: " + finalGetRes.fault);
                         return;
                     }
 
                     List<AkcijaTp> filtered = new ArrayList<>();
-                    for (AkcijaTp a : getRes.akcije) {
+                    for (AkcijaTp a : finalGetRes.akcije) {
                         int tip = a.getTipAkcijeInt();
                         if (isMode14 && (tip == 1 || tip == 4)) {
                             filtered.add(a);
@@ -1002,7 +1020,9 @@ public class AkcijeKuponiDialog {
                     if (znesekRac.subtract(tempZnesek).compareTo(BigDecimal.ZERO) < 0) {
                         tempZnesek = znesekRac;
                     }
-                    BigDecimal osnova = znesekRac.add(temp99Znesek).subtract(placanoRac);
+                    BigDecimal osnova = g.isPopust99Proporcialno()
+                            ? znesekRac.subtract(placanoRac)
+                            : znesekRac.add(temp99Znesek).subtract(placanoRac);
                     if (osnova.compareTo(BigDecimal.ZERO) > 0) {
                         tempPopust = tempZnesek.multiply(BigDecimal.valueOf(100))
                                 .divide(osnova, 4, RoundingMode.HALF_UP);
@@ -1154,7 +1174,20 @@ public class AkcijeKuponiDialog {
             }
         }
 
+        // Varianta A (aktivna - usklajeno z Delphi FormAkcijeKuponi):
+        // Zadošča prisotnost kateregakoli izmed dovoljenih artiklov v skupni količini >= (stKoriscenih + 1).
+        int potrebnoKuponov = stKoriscenih + 1;
         double maxKol = 0.0;
+        for (AkcijaArtikelTp aa : artRes.artikli) {
+            if (racun.getRacPozic() != null) {
+                for (PozicijaTp poz : racun.getRacPozic()) {
+                    if (poz != null && !poz.isRowDeleted() && poz.getNivo4Id() != null && poz.getNivo4Id() == aa.getNivo4Id()) {
+                        maxKol += poz.getKolicina();
+                    }
+                }
+            }
+        }
+        /* Varianta B (stari algoritem - zahteva prisotnost vseh artiklov iz AKCIJA_ARTIKLI hkrati):
         for (AkcijaArtikelTp aa : artRes.artikli) {
             double tempKol = 0.0;
             if (racun.getRacPozic() != null) {
@@ -1165,15 +1198,15 @@ public class AkcijeKuponiDialog {
                 }
             }
             if (tempKol <= 0.0) {
-                g.vpisiKronologijoDebugL0("AKCIJA TIP 3 Napaka - pogoji(nivo4 ali količina) niso izpolnjeni !" + akcijaId + " R:" + racun.getRacunId());
                 return "Napaka - pogoji (artikel ali količina) niso izpolnjeni!";
             } else {
                 maxKol += tempKol;
                 stKoriscenih++;
             }
         }
+        */
 
-        if (maxKol + 1e-6 >= stKoriscenih) {
+        if (maxKol + 1e-6 >= potrebnoKuponov) {
             return null;
         }
         g.vpisiKronologijoDebugL0("AKCIJA TIP 3 Napaka - pogoji(nivo4 ali količina) niso izpolnjeni !" + akcijaId + " R:" + racun.getRacunId());
@@ -1238,7 +1271,9 @@ public class AkcijeKuponiDialog {
             // Preveri morebitne absolutne akcijske cene (Pogled2AbsolutnaCena)
             boolean smoKoristili = false;
             for (AkcijaArtikelTp aa : artRes.artikli) {
-                if (aa.getCena() != null && aa.getCena().compareTo(BigDecimal.ZERO) >= 0) {
+                if (aa.getCena() != null
+                        && aa.getCena().abs().compareTo(new BigDecimal("0.001")) > 0
+                        && aa.getCena().abs().compareTo(new BigDecimal("100000")) < 0) {
                     if (working.getRacPozic() != null) {
                         for (PozicijaTp poz : working.getRacPozic()) {
                             if (poz != null && !poz.isRowDeleted() && poz.getNivo4Id() != null && poz.getNivo4Id() == aa.getNivo4Id()) {
@@ -1531,7 +1566,10 @@ public class AkcijeKuponiDialog {
         if ((returned.getRacPozic() == null || returned.getRacPozic().isEmpty()) && fallback != null && fallback.getRacPozic() != null) {
             returned.setRacPozic(fallback.getRacPozic());
         }
-        if (returned.getRacPozic() != null) {
+        if ((returned.getRacPlaci() == null || returned.getRacPlaci().isEmpty()) && fallback != null && fallback.getRacPlaci() != null) {
+            returned.setRacPlaci(fallback.getRacPlaci());
+        }
+        if (returned.getRacPozic() != null && !returned.getRacPozic().isEmpty()) {
             for (PozicijaTp p : returned.getRacPozic()) {
                 if (p != null && (p.getNaziv() == null || p.getNaziv().trim().isEmpty()) && p.getNivo4Id() != null) {
                     String naz = g.findNazivByNivo4Id(p.getNivo4Id());
@@ -1540,6 +1578,7 @@ public class AkcijeKuponiDialog {
                     }
                 }
             }
+            returned.posodobiZnesekIzNarocila();
         }
         returned.preracunajVsote();
         return returned;
