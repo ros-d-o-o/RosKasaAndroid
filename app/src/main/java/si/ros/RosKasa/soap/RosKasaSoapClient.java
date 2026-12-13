@@ -480,10 +480,60 @@ public class RosKasaSoapClient {
 
     public static MobileSetupTp getAppConfig(String serverUrl, String token, int mobileId) throws Exception {
         String methodName = "getAppConfig";
+        int finalMobId = mobileId > 0 ? mobileId : 1;
+
+        try {
+            MobileSetupTp setup = fetchMobileSetupRaw(serverUrl, token, finalMobId, true);
+
+            // 1. nivo MOBINI: MOBILE_SETUP za MOBILE_SETUP_ID = 0.
+            // Če ga strežnik že vrne v polju MOBINI0, ga uporabimo; sicer (kot v Delphi getAppConfig(0, token))
+            // posebej preberemo getAppConfig(0, token) -> MobileSetup.MOBINI.
+            if (setup.getMobIni0() == null || setup.getMobIni0().trim().isEmpty()) {
+                try {
+                    MobileSetupTp setup0 = fetchMobileSetupRaw(serverUrl, token, 0, false);
+                    if (setup0 != null) {
+                        if (setup0.getMobIni() != null && !setup0.getMobIni().trim().isEmpty()) {
+                            setup.setMobIni0(setup0.getMobIni());
+                        } else if (setup0.getMobIni0() != null && !setup0.getMobIni0().trim().isEmpty()) {
+                            setup.setMobIni0(setup0.getMobIni0());
+                        }
+                    }
+                } catch (Exception e0) {
+                    Log.w(TAG, "getAppConfig(0) MOBINI0 branje ni uspelo (nadaljujem z aktivnim setupom): " + e0.getMessage());
+                }
+            }
+
+            Globals.getInstance().loadFromMobileSetup(setup, finalMobId);
+            Globals.getInstance().setServerUrl(serverUrl);
+            Globals.getInstance().setToken(token);
+
+            Log.d(TAG, "MOBILE_SETUP PARSED SUCCESS: mobileId=" + setup.getMobileId() +
+                    ", tipkePosId=" + setup.getTipkePosId() +
+                    ", hisObrat=" + setup.getHisObrat() +
+                    ", printerRacuni='" + Globals.getInstance().getPrinterRacuni() + "'" +
+                    ", obracunDovoljen=" + Globals.getInstance().isObracunDovoljen() +
+                    ", obracunAndroid=" + Globals.getInstance().isObracunAndroid());
+
+            String opis = "Klic getAppConfig (PRINTER_RACUNI='" + Globals.getInstance().getPrinterRacuni() + "', TIPKE_POS_ID=" + setup.getTipkePosId() + ", HIS_OBRAT=" + setup.getHisObrat() + ") -> uspeh.";
+            int obratId = (setup.getTocilnicaId() != null && setup.getTocilnicaId() > 0) ? setup.getTocilnicaId() : setup.getHisObrat();
+            vpisKronologijeDebugL2Async(serverUrl, token, String.valueOf(finalMobId), opis, 0, obratId);
+            return setup;
+        } catch (Exception e) {
+            String msg = formatServerException(e);
+            String errorMsg = "getAppConfig napaka: " + msg;
+            Log.e(TAG, errorMsg, e);
+            notifyError(methodName, errorMsg, e);
+
+            throw e;
+        }
+    }
+
+    private static MobileSetupTp fetchMobileSetupRaw(String serverUrl, String token, int rawMobileId, boolean notifyOnFault) throws Exception {
+        String methodName = "getAppConfig";
         String soapAction = NAMESPACE + "/" + methodName;
 
         SoapObject request = new SoapObject(NAMESPACE, methodName);
-        request.addProperty("mobileId", mobileId > 0 ? mobileId : 1);
+        request.addProperty("mobileId", rawMobileId);
         if (token != null && !token.isEmpty()) {
             request.addProperty("token", token);
         }
@@ -495,79 +545,56 @@ public class RosKasaSoapClient {
 
         MobileSetupTp setup = new MobileSetupTp();
 
-        try {
-            callSoapTransport(transport, soapAction, envelope, methodName, "mobileId=" + (mobileId > 0 ? mobileId : 1));
-            if (transport.requestDump != null) Log.d(TAG, methodName + " Request XML: " + transport.requestDump);
-            if (transport.responseDump != null) Log.d(TAG, methodName + " Response XML: " + transport.responseDump);
+        callSoapTransport(transport, soapAction, envelope, methodName, "mobileId=" + rawMobileId);
+        if (transport.requestDump != null) Log.d(TAG, methodName + "(" + rawMobileId + ") Request XML: " + transport.requestDump);
+        if (transport.responseDump != null) Log.d(TAG, methodName + "(" + rawMobileId + ") Response XML: " + transport.responseDump);
 
-            if (envelope.bodyIn instanceof SoapFault) {
-                SoapFault fault = (SoapFault) envelope.bodyIn;
-                String faultMsg = "SoapFault: " + fault.faultstring;
-                Exception faultEx = new Exception(faultMsg);
+        if (envelope.bodyIn instanceof SoapFault) {
+            SoapFault fault = (SoapFault) envelope.bodyIn;
+            String faultMsg = "SoapFault: " + fault.faultstring;
+            Exception faultEx = new Exception(faultMsg);
+            if (notifyOnFault) {
                 notifyError(methodName, faultMsg, faultEx);
-                throw faultEx;
             }
-
-            if (envelope.bodyIn instanceof SoapObject) {
-                SoapObject response = (SoapObject) envelope.bodyIn;
-                if (response.hasProperty("getAppConfigResult")) {
-                    Object resObj = response.getProperty("getAppConfigResult");
-                    if (resObj instanceof SoapObject) {
-                        response = (SoapObject) resObj;
-                    }
-                }
-
-                checkResponseFault(envelope, methodName);
-
-                SoapObject msSoap = null;
-
-                // 1. Preveri nesenzitivno po vseh pod-lastnostih
-                for (int i = 0; i < response.getPropertyCount(); i++) {
-                    PropertyInfo info = new PropertyInfo();
-                    response.getPropertyInfo(i, info);
-                    if (info.name != null && (info.name.equalsIgnoreCase("MobileSetup") ||
-                            info.name.equalsIgnoreCase("MobileSetupTp") ||
-                            info.name.equalsIgnoreCase("MOBILESETUP") ||
-                            info.name.equalsIgnoreCase("mobilesetup"))) {
-                        Object obj = response.getProperty(i);
-                        if (obj instanceof SoapObject) {
-                            msSoap = (SoapObject) obj;
-                            break;
-                        }
-                    }
-                }
-
-                // 2. Če pod-lastnost ni bila najdena, uporabi sam response objekt
-                if (msSoap == null) {
-                    msSoap = response;
-                }
-
-                setup = parseMobileSetupTp(msSoap);
-            }
-
-            int finalMobId = mobileId > 0 ? mobileId : 1;
-            Globals.getInstance().loadFromMobileSetup(setup, finalMobId);
-            Globals.getInstance().setServerUrl(serverUrl);
-            Globals.getInstance().setToken(token);
-
-            Log.d(TAG, "MOBILE_SETUP PARSED SUCCESS: mobileId=" + setup.getMobileId() +
-                    ", tipkePosId=" + setup.getTipkePosId() +
-                    ", hisObrat=" + setup.getHisObrat() +
-                    ", printerRacuni='" + Globals.getInstance().getPrinterRacuni() + "'");
-
-            String opis = "Klic getAppConfig (PRINTER_RACUNI='" + Globals.getInstance().getPrinterRacuni() + "', TIPKE_POS_ID=" + setup.getTipkePosId() + ", HIS_OBRAT=" + setup.getHisObrat() + ") -> uspeh.";
-            int obratId = (setup.getTocilnicaId() != null && setup.getTocilnicaId() > 0) ? setup.getTocilnicaId() : setup.getHisObrat();
-            vpisKronologijeDebugL2Async(serverUrl, token, String.valueOf(finalMobId), opis, 0, obratId);
-
-        } catch (Exception e) {
-            String msg = formatServerException(e);
-            String errorMsg = "getAppConfig napaka: " + msg;
-            Log.e(TAG, errorMsg, e);
-            notifyError(methodName, errorMsg, e);
-
-            throw e;
+            throw faultEx;
         }
 
+        if (envelope.bodyIn instanceof SoapObject) {
+            SoapObject response = (SoapObject) envelope.bodyIn;
+            if (response.hasProperty("getAppConfigResult")) {
+                Object resObj = response.getProperty("getAppConfigResult");
+                if (resObj instanceof SoapObject) {
+                    response = (SoapObject) resObj;
+                }
+            }
+
+            checkResponseFault(envelope, methodName);
+
+            SoapObject msSoap = null;
+
+            // 1. Preveri nesenzitivno po vseh pod-lastnostih
+            for (int i = 0; i < response.getPropertyCount(); i++) {
+                PropertyInfo info = new PropertyInfo();
+                response.getPropertyInfo(i, info);
+                if (info.name != null && (info.name.equalsIgnoreCase("MobileSetup") ||
+                        info.name.equalsIgnoreCase("MobileSetupTp") ||
+                        info.name.equalsIgnoreCase("MOBILESETUP") ||
+                        info.name.equalsIgnoreCase("mobilesetup"))) {
+                    Object obj = response.getProperty(i);
+                    if (obj instanceof SoapObject) {
+                        msSoap = (SoapObject) obj;
+                        break;
+                    }
+                }
+            }
+
+            // 2. Če pod-lastnost ni bila najdena, uporabi sam response objekt
+            if (msSoap == null) {
+                msSoap = response;
+            }
+
+            setup = parseMobileSetupTp(msSoap);
+        }
         return setup;
     }
 

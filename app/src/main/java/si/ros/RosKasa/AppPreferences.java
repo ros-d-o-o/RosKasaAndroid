@@ -101,9 +101,9 @@ public class AppPreferences {
         if (setup.getNazivZahvala2() != null) editor.putString(KEY_NAZIV_ZAHVALA_2, setup.getNazivZahvala2());
         if (setup.getNazivZahvala3() != null) editor.putString(KEY_NAZIV_ZAHVALA_3, setup.getNazivZahvala3());
         if (setup.getNazivZahvala4() != null) editor.putString(KEY_NAZIV_ZAHVALA_4, setup.getNazivZahvala4());
-        if (setup.getMobIni0() != null) editor.putString("mob_ini_0", setup.getMobIni0());
-        if (setup.getMobIni() != null) editor.putString("mob_ini", setup.getMobIni());
-        if (setup.getMobIni2() != null) editor.putString("mob_ini_2", setup.getMobIni2());
+        editor.putString("mob_ini_0", setup.getMobIni0() != null ? setup.getMobIni0() : "");
+        editor.putString("mob_ini", setup.getMobIni() != null ? setup.getMobIni() : "");
+        editor.putString("mob_ini_2", setup.getMobIni2() != null ? setup.getMobIni2() : "");
         editor.apply();
 
         int mobId = 1;

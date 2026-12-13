@@ -2114,10 +2114,20 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
 
     private void izvediObracun() {
         Globals g = Globals.getInstance();
-        if (!g.isObracunDovoljen() || !g.isObracunAndroid() || !g.isDovoljeno(PraviceConsts.SLahkoPozeneObracun)) {
-            Toast.makeText(requireContext(), "Obračun blagajne ni dovoljen v nastavitvah ali nimate pravice!", Toast.LENGTH_LONG).show();
+        if (!g.isObracunDovoljen() || !g.isDovoljeno(PraviceConsts.SLahkoPozeneObracun)) {
+            String razlog = !g.isObracunDovoljen()
+                    ? "Obračun blagajne ni dovoljen v nastavitvah (OBRACUNDOVOLJEN)!"
+                    : "Nimate pravice za izvedbo obračuna (Lahko požene obračun)!";
+            Toast.makeText(requireContext(), razlog, Toast.LENGTH_LONG).show();
             return;
         }
+        if (!g.isObracunAndroid()) {
+            Toast.makeText(requireContext(), "Obračun na Android napravi je izklopljen (OBRACUNANDROID)!", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        int logTocId = (g.getTocilnicaId() != null && g.getTocilnicaId() > 0) ? g.getTocilnicaId() : 0;
+        g.vpisiKronologijoDebugL1("ObracunAndroid za: " + logTocId + " Izvedel: " + g.getTekocaOsebaId());
 
         AlertDialog.Builder confirm = new AlertDialog.Builder(requireContext());
         confirm.setTitle("Obračun blagajne");
@@ -2130,7 +2140,7 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                     String token = prefs.getToken();
                     int tocilnicaId = (g.getTocilnicaId() != null && g.getTocilnicaId() > 0) ? g.getTocilnicaId() : 0;
                     String repFormat = (g.getReportFormat() != null && !g.getReportFormat().trim().isEmpty())
-                            ? g.getReportFormat().trim() : "ESC/POS";
+                            ? g.getReportFormat().trim() : "txt";
 
                     si.ros.RosKasa.models.SoapReportResult res = RosKasaSoapClient.narediObracun(serverUrl, token, 1, tocilnicaId, 0, repFormat);
                     List<RacunSeznamItem> odprtiObNapaki = null;

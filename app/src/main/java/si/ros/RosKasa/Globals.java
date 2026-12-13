@@ -200,7 +200,7 @@ public class Globals {
     private String klavzulaFaktura = ""; // Besedilo zakonske klavzule na fakturi
     private String klavzulaFakturaDavek0 = ""; // Klavzula na fakturi pri stopnji DDV 0 %
     private String placilaFaktura = ""; // Načini plačila, ki se obravnavajo kot faktura
-    private String reportFormat = ""; // [REPORTFORMAT] Oblika izpisa obračunov in poročil
+    private String reportFormat = "txt"; // [REPORTFORMAT] Oblika izpisa obračunov in poročil (Delphi privzeto 'txt')
     private boolean reprezentancaPoFirmah = false; // Filtriranje partnerjev reprezentance po firmi
     private boolean lokatorji = false; // Uporaba lokatorjev miz/gostov za naročila
     private boolean barcodeProdaja = false; // Prodaja artiklov s čitalnikom črtnih kod
@@ -299,7 +299,7 @@ public class Globals {
     private boolean threadVse = false; // Izvajanje vseh glavnih operacij v ločenih nitih
     private boolean threadStorno = false; // Izvajanje storna v ločeni niti (thread)
     private boolean threadT = false; // Splošni vklop pomožnih niti (ThreadT)
-    private boolean obracunDovoljen = false; // Dovoli zagon obračuna na blagajni
+    private boolean obracunDovoljen = false; // Dovoli zagon obračuna na blagajni (privzeto false, vklopi OBRACUNDOVOLJEN=D)
     private double turBoniMinZnesek = 0.0; // Minimalni znesek za koriščenje turističnega bona
     private boolean bazenCenaSerijskeKarteCenik = false; // Cena serijske bazenske karte iz cenika
     private boolean cena2Aktivna = false;
@@ -842,7 +842,16 @@ public class Globals {
             this.cachedRajoni.addAll(setup.getRajoniList());
         }
 
-        // Sequential reading of MOBINI: MOBINI0 -> MOBINI -> MOBINI2
+        // Pred zaporednim branjem MOBINI0 (mobile_setup_id=0) -> MOBINI (aktivni mobile_setup) -> MOBINI2 (mobile)
+        // ponastavi privzete vrednosti obračuna na false
+        this.obracunDovoljen = false;
+        this.obracunAndroid = false;
+        this.obracunBrezIzpisa = false;
+
+        // Sequential reading of MOBINI:
+        // 1. MOBINI0 = MOBILE_SETUP za MOBILE_SETUP_ID = 0
+        // 2. MOBINI  = aktivni MOBILE_SETUP
+        // 3. MOBINI2 = MOBILE (za konkretni MOBILE_ID)
         if (setup.getMobIni0() != null && !setup.getMobIni0().isEmpty()) {
             mobIniRead(setup.getMobIni0());
         }
@@ -953,36 +962,45 @@ public class Globals {
         Map<String, String> kvPairs = new HashMap<>();
 
         String trimmed = rawIni.trim();
+        boolean parsedAsJson = false;
         if (trimmed.startsWith("[")) {
             try {
                 JSONArray arr = new JSONArray(trimmed);
                 parseJsonArrayIntoKvPairs(arr, kvPairs);
+                parsedAsJson = true;
             } catch (Exception e) {
                 Log.w(TAG, "MOBINI JSONArray parse warning: " + e.getMessage());
+                extractFallbackJsonNazivVrednost(trimmed, kvPairs);
             }
         } else if (trimmed.startsWith("{")) {
             try {
                 JSONObject json = new JSONObject(trimmed);
                 parseJsonObjectIntoKvPairs(json, kvPairs);
+                parsedAsJson = true;
             } catch (Exception e) {
                 Log.w(TAG, "MOBINI JSONObject parse warning: " + e.getMessage());
+                extractFallbackJsonNazivVrednost(trimmed, kvPairs);
             }
         }
 
-        // Complement with INI line parsing (e.g. KEY=VALUE)
-        String[] lines = rawIni.split("\r?\n");
-        for (String line : lines) {
-            String l = line.trim();
-            if (l.isEmpty() || l.startsWith(";") || l.startsWith("#") || l.startsWith("[")) continue;
-            int idx = l.indexOf('=');
-            if (idx > 0) {
-                String k = l.substring(0, idx).trim().toUpperCase();
-                String v = l.substring(idx + 1).trim();
-                kvPairs.put(k, v);
+        // Complement with INI line parsing (e.g. KEY=VALUE) only when input is not JSON
+        if (!parsedAsJson && !trimmed.startsWith("{") && !trimmed.startsWith("[")) {
+            String[] lines = rawIni.split("\r?\n");
+            for (String line : lines) {
+                String l = line.trim();
+                if (l.isEmpty() || l.startsWith(";") || l.startsWith("#") || l.startsWith("[")) continue;
+                int idx = l.indexOf('=');
+                if (idx > 0) {
+                    String k = l.substring(0, idx).trim().toUpperCase(Locale.ROOT);
+                    String v = l.substring(idx + 1).trim();
+                    kvPairs.put(k, v);
+                }
             }
         }
 
         // Odstrani narekovaje iz vseh vrednosti (npr. SIXTAP='D' -> SIXTAP=D)
+        // in preskoči prazne vrednosti (""), enako kot Delphi MobIniRead (`if temps <> '' then ...`),
+        // da prazna vrednost v MOBINI / MOBINI2 ne prepiše privzetih vrednosti ali nastavitev iz MOBINI0 / MOBINI.
         for (Map.Entry<String, String> entry : new HashMap<>(kvPairs).entrySet()) {
             String val = entry.getValue();
             if (val != null) {
@@ -992,6 +1010,10 @@ public class Globals {
                         val = val.substring(1, val.length() - 1).trim();
                     }
                 }
+            }
+            if (val == null || val.isEmpty()) {
+                kvPairs.remove(entry.getKey());
+            } else {
                 kvPairs.put(entry.getKey(), val);
             }
         }
@@ -1400,6 +1422,21 @@ public class Globals {
         if (kvPairs.containsKey("AI_TTS_ENABLED")) {
             String v = kvPairs.get("AI_TTS_ENABLED");
             this.aiTtsEnabled = "D".equalsIgnoreCase(v) || "1".equals(v) || "TRUE".equalsIgnoreCase(v);
+        }
+    }
+
+    private static void extractFallbackJsonNazivVrednost(String rawJson, Map<String, String> kvPairs) {
+        if (rawJson == null || kvPairs == null) return;
+        java.util.regex.Pattern p = java.util.regex.Pattern.compile(
+                "\"naziv\"\\s*:\\s*\"([^\"]+)\"[\\s\\S]*?\"vrednost\"\\s*:\\s*\"([^\"]*)\"",
+                java.util.regex.Pattern.CASE_INSENSITIVE);
+        java.util.regex.Matcher m = p.matcher(rawJson);
+        while (m.find()) {
+            String k = m.group(1) != null ? m.group(1).trim().toUpperCase(Locale.ROOT) : "";
+            String v = m.group(2) != null ? m.group(2).trim() : "";
+            if (!k.isEmpty() && !v.isEmpty()) {
+                kvPairs.put(k, v);
+            }
         }
     }
 
