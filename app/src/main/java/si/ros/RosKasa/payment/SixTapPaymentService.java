@@ -85,7 +85,7 @@ public class SixTapPaymentService {
             }
         }
 
-        g.vpisiKronologijoDebugL1("SIXTAP CHECK OK: R:" + racunId);
+        g.vpisiKronologijoSixTapDebug("SIXTAP CHECK OK: R:" + racunId);
         callback.onProceedLaunch();
     }
 
@@ -125,10 +125,20 @@ public class SixTapPaymentService {
             String jsonRequest = buildWpiJsonRequest(amountCents, tipCents, racunId, mRef, format, op);
             Log.i(TAG, "SixTap WPI Zahteva za R:" + racunId + " (" + op + "): " + jsonRequest);
             intent.putExtra("WPI_REQUEST", jsonRequest);
-            Globals.getInstance().vpisiKronologijo("SIXTAP R:" + racunId + " SubscribeToMessage " + op + " WPI_REQUEST: " + jsonRequest + " WPI_VERSION: " + wpiVersion + " WPI_SESSION_ID: " + sessionId + " F: " + (format != null ? format : ""));
+            g.vpisiKronologijo("SIXTAP SEND R:" + racunId + " Poz:" + pozicijaId + " Op:" + op
+                    + " Z:" + (amount != null ? amount : BigDecimal.ZERO) + " (" + amountCents + "c)"
+                    + (tipCents > 0 ? (" Tip:" + tipCents + "c") : "")
+                    + (mRef != null && !mRef.isEmpty() ? (" M_REF:" + mRef) : "")
+                    + " Session:" + sessionId);
+            g.vpisiKronologijoSixTapDebug("SIXTAP REQUEST JSON R:" + racunId + " Poz:" + pozicijaId + " Op:" + op
+                    + " WPI_VERSION:" + wpiVersion + " WPI_SESSION_ID:" + sessionId
+                    + " F:" + (format != null ? format : "") + " WPI_REQUEST:" + jsonRequest);
         } else {
             Log.i(TAG, "SixTap WPI LAST_TRANSACTION Zahteva za R:" + racunId + " sessionId:" + sessionId);
-            Globals.getInstance().vpisiKronologijo("SIXTAP R:" + racunId + " SubscribeToMessage " + op + " WPI_VERSION: " + wpiVersion + " WPI_SESSION_ID: " + sessionId + " F: " + (format != null ? format : ""));
+            g.vpisiKronologijo("SIXTAP SEND R:" + racunId + " Op:" + op + " Session:" + sessionId);
+            g.vpisiKronologijoSixTapDebug("SIXTAP REQUEST JSON R:" + racunId + " Op:" + op
+                    + " WPI_VERSION:" + wpiVersion + " WPI_SESSION_ID:" + sessionId
+                    + " F:" + (format != null ? format : ""));
         }
 
         // Hramba začasnih podatkov za okrevanje (če ni LAST_TRANSACTION)
@@ -136,7 +146,7 @@ public class SixTapPaymentService {
             PaymentRecoveryManager.clearPendingPayment(context);
             PaymentRecoveryManager.savePendingPayment(context, "", "", "", sessionId, String.valueOf(racunId), String.valueOf(amountCents));
             PaymentRecoveryManager.setPOSTransactionState(context, PaymentRecoveryManager.POS_STATE_PENDING_POS);
-            g.vpisiKronologijoDebugL1("SIXTAP SHRAMBA STANJA: R:" + racunId + " NovoStanje:PENDING Session:" + sessionId + " Z:" + amountCents + "c");
+            g.vpisiKronologijoSixTapDebug("SIXTAP SHRAMBA STANJA: R:" + racunId + " NovoStanje:PENDING Session:" + sessionId + " Z:" + amountCents + "c");
         }
 
         g.setSixtapintransaction(true);
@@ -244,7 +254,9 @@ public class SixTapPaymentService {
         String jsonString = responseSeq.toString();
         Log.i(TAG, "SixTap Odgovor JSON: " + jsonString);
         String sessTag = !resp.getpWpiSessionId().isEmpty() ? (" Session:" + resp.getpWpiSessionId()) : "";
-        logLongSixTapJson(g, "SIXTAP RESPONSE JSON R:" + racunId + opTag + sessTag, jsonString);
+        if (g.isSixTapDebugEnabled()) {
+            logLongSixTapJson(g, "SIXTAP RESPONSE JSON R:" + racunId + opTag + sessTag, jsonString);
+        }
 
         try {
             JSONObject root = new JSONObject(jsonString);
@@ -412,10 +424,13 @@ public class SixTapPaymentService {
             Log.e(TAG, "Napaka pri razčlenjevanju WPI JSON odgovora: " + e.getMessage(), e);
             resp.setResult("Napaka");
             resp.setpFault("JSON parse napaka: " + e.getMessage());
-            g.vpisiKronologijo("SIXTAP RESPONSE PARSE NAPAKA R:" + racunId + opTag + " " + e.getMessage());
+            String snippet = !g.isSixTapDebugEnabled()
+                    ? (" Raw:" + (jsonString.length() > 500 ? jsonString.substring(0, 500) + "..." : jsonString))
+                    : "";
+            g.vpisiKronologijo("SIXTAP RESPONSE PARSE NAPAKA R:" + racunId + opTag + " " + e.getMessage() + snippet);
         }
 
-        g.vpisiKronologijoDebugL1("SIXTAP PARSED R:" + (resp.getpRacunId() > 0 ? resp.getpRacunId() : racunId) + opTag
+        g.vpisiKronologijoSixTapDebug("SIXTAP PARSED R:" + (resp.getpRacunId() > 0 ? resp.getpRacunId() : racunId) + opTag
                 + " Result:" + resp.getResult()
                 + " Err:" + resp.getErrorCondition()
                 + " Remark:" + resp.getRemark()
@@ -443,8 +458,7 @@ public class SixTapPaymentService {
             return;
         }
         int totalParts = (json.length() + maxChunk - 1) / maxChunk;
-        int maxParts = g.isDebugL1() ? totalParts : Math.min(totalParts, 4);
-        for (int i = 0; i < maxParts; i++) {
+        for (int i = 0; i < totalParts; i++) {
             int start = i * maxChunk;
             int end = Math.min(json.length(), start + maxChunk);
             g.vpisiKronologijo(prefix + " [" + (i + 1) + "/" + totalParts + "] " + json.substring(start, end));

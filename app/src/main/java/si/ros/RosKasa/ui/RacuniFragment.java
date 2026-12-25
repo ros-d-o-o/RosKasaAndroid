@@ -79,6 +79,9 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
     // Default STATUS: 1 = ODPRTI, 2 = IZPISANI
     private int currentStatusFilter = 1;
 
+    // Zadnji aktiven račun, ki se ob vstopu v seznam (iz naročila, plačila ali miz) samodejno označi, če je na voljo
+    private int pendingAutoSelectRacunId = 0;
+
     // Sort: 0 = po datumu in uri DESC, 1 = po mizi, 2 = po številki računa
     private static final int SORT_DATUM_URA_DESC = 0;
     private static final int SORT_MIZA = 1;
@@ -120,6 +123,12 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
         setupNavigationButtons();
         setupSearch();
 
+        pendingAutoSelectRacunId = resolveAutoSelectRacunId(
+                Globals.getInstance().getCurrentRacun(),
+                Globals.getInstance().getActiveRacunId(),
+                prefs.getActiveRacunId()
+        );
+
         updateToggleStatusButtonText();
         updateSortButtonText();
     }
@@ -139,6 +148,7 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
     private void setupNavigationButtons() {
         // Preklop statusa (Odprti STATUS=1 <-> Izpisani STATUS=2)
         binding.btnToggleStatus.setOnClickListener(v -> {
+            pendingAutoSelectRacunId = 0;
             currentStatusFilter = (currentStatusFilter == 1) ? 2 : 1;
             updateToggleStatusButtonText();
             loadRacuniFromApi();
@@ -373,6 +383,10 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                 }
 
                 final RacunTp finalToPrint = racunToPrint;
+                if (!wasAlreadyPrinted && prefs.getActiveRacunId() == finalToPrint.getRacunId()) {
+                    prefs.setActiveRacunId(0);
+                    Globals.getInstance().setCurrentRacun(null);
+                }
                 mainHandler.post(() -> {
                     if (binding != null) binding.pbLoading.setVisibility(View.GONE);
                     if (getContext() == null) return;
@@ -655,27 +669,53 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                 }
 
                 mainHandler.post(() -> {
+                    if (binding == null) return;
                     binding.pbLoading.setVisibility(View.GONE);
                     allItems.clear();
                     if (!result.isEmpty()) {
                         allItems.addAll(result);
                     }
-                    applyFilters();
+                    applyFilters(true);
                 });
             } catch (Exception e) {
                 Globals.getInstance().vpisiNapakoKronologija("Racuni loadRacuniFromServer", e);
                 mainHandler.post(() -> {
+                    if (binding == null) return;
                     binding.pbLoading.setVisibility(View.GONE);
                     allItems.clear();
-                    applyFilters();
+                    applyFilters(false);
                 });
             }
         });
     }
 
+    static int resolveAutoSelectRacunId(@Nullable RacunTp currentRacun, int globalActiveRacunId, int prefActiveRacunId) {
+        if (currentRacun != null) {
+            if (currentRacun.isRowDeleted() || currentRacun.getRacunId() <= 0 || currentRacun.getStatus() >= 2) {
+                return 0;
+            }
+            return currentRacun.getRacunId();
+        }
+        if (globalActiveRacunId > 0) {
+            return globalActiveRacunId;
+        }
+        return Math.max(prefActiveRacunId, 0);
+    }
+
     private void applyFilters() {
+        applyFilters(false);
+    }
+
+    private void applyFilters(boolean allowAutoSelect) {
         RacunSeznamItem prevSelected = adapter != null ? adapter.getSelectedItem() : null;
         int prevSelectedId = prevSelected != null ? prevSelected.getRacunId() : 0;
+        int targetSelectId = prevSelectedId;
+        boolean scrollToSelected = false;
+        if (targetSelectId <= 0 && allowAutoSelect && pendingAutoSelectRacunId > 0) {
+            targetSelectId = pendingAutoSelectRacunId;
+            pendingAutoSelectRacunId = 0;
+            scrollToSelected = true;
+        }
 
         filteredItems.clear();
         String query = binding.etSearchRacun.getText().toString().trim().toLowerCase();
@@ -731,8 +771,11 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
         sortFilteredItems();
 
         adapter.setItems(filteredItems);
-        if (prevSelectedId > 0) {
-            adapter.selectByRacunId(prevSelectedId);
+        if (targetSelectId > 0) {
+            int selectedPos = adapter.selectByRacunId(targetSelectId);
+            if (selectedPos >= 0 && scrollToSelected && binding != null) {
+                binding.rvRacuni.scrollToPosition(selectedPos);
+            }
         }
         binding.tvEmptyList.setVisibility(filteredItems.isEmpty() ? View.VISIBLE : View.GONE);
     }
@@ -1066,6 +1109,7 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
 
     @Override
     public void onItemClick(RacunSeznamItem item, int position) {
+        pendingAutoSelectRacunId = 0;
         if (item != null) {
             prefs.setActiveRacunId(item.getRacunId());
             prefs.setActiveMarker(item.getMarker());
@@ -1470,24 +1514,15 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                     SixTapResponse resp = SixTapPaymentService.parseResponseIntent(data, racunId, op);
                     if (resp.isSuccess()) {
                         String sessionId = resp.getpWpiSessionId() != null ? resp.getpWpiSessionId() : (Globals.getInstance().getZadnjiWpiSessionId() != null ? Globals.getInstance().getZadnjiWpiSessionId() : "");
-                        String errCond = resp.getErrorCondition() != null && !resp.getErrorCondition().isEmpty() ? resp.getErrorCondition() : "WPI_ERR_COND_NONE";
                         String remark = resp.getRemark() != null ? resp.getRemark() : "";
                         String znesekStr = String.format(Locale.GERMANY, "%.2f", skupajZnesek).replace(",00", ",0");
                         String authAmt = resp.getAuthorizedAmount() != null ? resp.getAuthorizedAmount() : "";
-                        String tipAmt = resp.getTipAmount() != null ? resp.getTipAmount() : "";
                         String pSolRef = resp.getPaymentSolutionReference() != null ? resp.getPaymentSolutionReference() : "";
 
-                        // SIXTAP RESULT OK
-                        Globals.getInstance().vpisiKronologijo("SIXTAP RESULT OK R:" + racunId + " LokalReference R:" + mRef + " SIXTAP " + op + " result: WPI_RESULT_SUCCESS Error: " + errCond + " za M_REF: " + pSolRef + " remark: " + remark + " SESSION_ID: " + sessionId);
-
-                        // SIXTAP WPI_RESULT_SUCCESS
-                        Globals.getInstance().vpisiKronologijo("SIXTAP WPI_RESULT_SUCCESS za  R:" + racunId + " reference: " + mRef + " paymentSolutionReference: " + pSolRef + " authorizedAmount: " + authAmt + " tipAmount: " + tipAmt + " Z:" + znesekStr);
-
-                        // SIXTAP setSlipEma
-                        Globals.getInstance().vpisiKronologijo("SIXTAP setSlipEma R:" + racunId + " M_REF: " + pSolRef + " Op: " + op);
-
-                        // SIXTAP ClearPendingPayment
-                        Globals.getInstance().vpisiKronologijo("SIXTAP ClearPendingPayment ReqEmaAfterRefund=" + pozicijaId + "  R:" + racunId);
+                        Globals.getInstance().vpisiKronologijo("SIXTAP RESULT OK R:" + racunId + " Op:" + op
+                                + " M_REF:" + pSolRef + " OrigRef:" + mRef + " Z:" + znesekStr + " AuthAmt:" + authAmt
+                                + " Session:" + sessionId + " Remark:" + remark);
+                        Globals.getInstance().vpisiKronologijoSixTapDebug("SIXTAP ClearPendingPayment ReqEmaAfterRefund=" + pozicijaId + " R:" + racunId);
 
                         executor.execute(() -> {
                             try {
@@ -1511,11 +1546,12 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                                 slip.setAuthReference(resp.getAcqreference() != null ? resp.getAcqreference() : mRef);
                                 slip.setAvtorizacija("REF");
 
+                                Globals.getInstance().vpisiKronologijoSixTapDebug("SIXTAP setSlipEma storno START R:" + racunId + " Op:" + op + " M_REF:" + slip.getAcqTransRef());
                                 boolean slipOk = RosKasaSoapClient.setSlipEma(serverUrl, token, slip);
                                 if (slipOk) {
-                                    Globals.getInstance().vpisiKronologijo("SIXTAP setSlipEma storno USPEH R:" + racunId);
+                                    Globals.getInstance().vpisiKronologijo("SIXTAP setSlipEma storno USPEH R:" + racunId + " Op:" + op + " M_REF:" + slip.getAcqTransRef());
                                 } else {
-                                    Globals.getInstance().vpisiKronologijo("SIXTAP setSlipEma storno OPOZORILO: strežnik ni potrdil slipa R:" + racunId);
+                                    Globals.getInstance().vpisiKronologijo("SIXTAP setSlipEma storno OPOZORILO: strežnik ni potrdil slipa R:" + racunId + " Op:" + op + " M_REF:" + slip.getAcqTransRef());
                                 }
                                 PaymentRecoveryManager.clearAllRecoveryData(requireContext());
                             } catch (Exception e) {
@@ -1528,8 +1564,9 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                     } else {
                         PaymentRecoveryManager.clearAllRecoveryData(requireContext());
                         String sessionId = resp.getpWpiSessionId() != null ? resp.getpWpiSessionId() : "";
-                        Globals.getInstance().vpisiKronologijo("SIXTAP RESULT OK R:" + racunId + " LokalReference R:" + mRef + " SIXTAP " + op + " result: WPI_RESULT_FAILURE Error: " + resp.getErrorCondition() + " za M_REF:  remark: " + resp.getRemark() + " SESSION_ID: " + sessionId + (resp.getpFault().isEmpty() ? "" : (" Fault:" + resp.getpFault())));
-                        Globals.getInstance().vpisiKronologijo("SIXTAP ClearPendingPayment ReqEmaAfterRefund=" + pozicijaId + " Error:" + resp.getErrorCondition() + "  R:" + racunId);
+                        Globals.getInstance().vpisiKronologijo("SIXTAP RESULT FAIL R:" + racunId + " Op:" + op + " OrigRef:" + mRef
+                                + " Err:" + resp.getErrorCondition() + " Remark:" + resp.getRemark() + " Session:" + sessionId
+                                + (resp.getpFault().isEmpty() ? "" : (" Fault:" + resp.getpFault())));
 
                         new AlertDialog.Builder(requireContext())
                                 .setTitle("Napaka storno SixTap")
@@ -1563,7 +1600,6 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
         final BigDecimal skupajZnesek = znesek.add(napitnina);
         final String mRef = pl.getMRef();
 
-        Globals.getInstance().vpisiKronologijo("PAYTEN void (storno racuna) za R:" + racunId + " Poz:" + pozicijaId + " Z:" + skupajZnesek + " M_REF:" + mRef);
         Intent paytenIntent = PaytenPaymentService.buildPaymentIntent(requireContext(), racunId, pozicijaId, skupajZnesek, "void", mRef);
         Toast.makeText(requireContext(), "Storniranje POS transakcije (PayTen void)...", Toast.LENGTH_SHORT).show();
 
@@ -1597,12 +1633,12 @@ public class RacuniFragment extends Fragment implements RacunSeznamAdapter.OnIte
                                 slip.setAuthReference(resp.getpAuthorizationCode() != null ? resp.getpAuthorizationCode() : mRef);
                                 slip.setAvtorizacija("REF");
 
-                                Globals.getInstance().vpisiKronologijo("PAYTEN setSlipEma void R:" + racunId + " M_REF:" + slip.getAcqTransRef() + " Auth:" + slip.getAuthReference());
+                                Globals.getInstance().vpisiKronologijoPaytenDebug("PAYTEN setSlipEma void START R:" + racunId + " M_REF:" + slip.getAcqTransRef() + " Auth:" + slip.getAuthReference());
                                 boolean slipOk = RosKasaSoapClient.setSlipEma(serverUrl, token, slip);
                                 if (slipOk) {
-                                    Globals.getInstance().vpisiKronologijo("PAYTEN setSlipEma void USPEH R:" + racunId);
+                                    Globals.getInstance().vpisiKronologijo("PAYTEN setSlipEma void USPEH R:" + racunId + " M_REF:" + slip.getAcqTransRef() + " Auth:" + slip.getAuthReference());
                                 } else {
-                                    Globals.getInstance().vpisiKronologijo("PAYTEN setSlipEma void OPOZORILO: strežnik ni potrdil slipa R:" + racunId);
+                                    Globals.getInstance().vpisiKronologijo("PAYTEN setSlipEma void OPOZORILO: strežnik ni potrdil slipa R:" + racunId + " M_REF:" + slip.getAcqTransRef());
                                 }
                                 PaymentRecoveryManager.clearAllRecoveryData(requireContext());
                             } catch (Exception e) {

@@ -45,7 +45,7 @@ public class PaytenPaymentService {
             PaymentRecoveryManager.PaytenPendingInfo pending = PaymentRecoveryManager.tryGetPaytenPendingPayment(context);
             if (pending.isValid() && pending.elapsedSec >= PaymentRecoveryManager.PAYTEN_COOLDOWN_STRICT_SEC) {
                 g.setPayTenIntransaction(false);
-                g.vpisiKronologijoDebugL1("PAYTEN IN_TRANSACTION TIMEOUT RESET: R:" + pending.racunId + " PretekliCas:" + pending.elapsedSec + "s");
+                g.vpisiKronologijoPaytenDebug("PAYTEN IN_TRANSACTION TIMEOUT RESET: R:" + pending.racunId + " PretekliCas:" + pending.elapsedSec + "s");
             }
         }
         return g.isPayTenIntransaction();
@@ -159,14 +159,14 @@ public class PaytenPaymentService {
                             || pending.state == PaymentRecoveryManager.PAYTEN_STATE_LOCAL_RECORDED) {
                         g.vpisiKronologijo("PAYTEN OPOZORILO: Nov nakup za R:" + reqRacunIdStr + " čisti stanje prejšnjega R:" + pending.racunId + " State:" + pending.state);
                     } else {
-                        g.vpisiKronologijoDebugL1("PAYTEN CLEAR PREV PENDING: R:" + reqRacunIdStr + " PrevR:" + pending.racunId + " State:" + pending.state + " PretekliCas:" + pending.elapsedSec + "s");
+                        g.vpisiKronologijoPaytenDebug("PAYTEN CLEAR PREV PENDING: R:" + reqRacunIdStr + " PrevR:" + pending.racunId + " State:" + pending.state + " PretekliCas:" + pending.elapsedSec + "s");
                     }
                     PaymentRecoveryManager.clearPaytenPendingPayment(context);
                 }
             }
         }
 
-        g.vpisiKronologijoDebugL1("PAYTEN CHECK OK: R:" + reqRacunIdStr + " PlaciloId:" + placiloId + " Z:" + amount);
+        g.vpisiKronologijoPaytenDebug("PAYTEN CHECK OK: R:" + reqRacunIdStr + " PlaciloId:" + placiloId + " Z:" + amount);
         callback.onProceedLaunch();
     }
 
@@ -195,9 +195,12 @@ public class PaytenPaymentService {
         String jsonRequest = buildJsonRequest(pin, String.valueOf(amountCents), pkg, "POS", opClass, authCode, transactionId);
         String maskedJsonRequest = maskPinInJson(jsonRequest, pin);
         Log.i(TAG, "PayTen Zahteva za R:" + racunId + ": " + maskedJsonRequest);
-        g.vpisiKronologijo("PAYTEN INTENT SEND R:" + racunId + " Poz:" + pozicijaId + " Op:" + opClass
-                + " Z:" + amount + " (" + amountCents + "c) Comp:" + activityMain + "/" + activitySplash
-                + " REQUEST_JSON:" + maskedJsonRequest);
+        g.vpisiKronologijo("PAYTEN SEND R:" + racunId + " Poz:" + pozicijaId + " Op:" + opClass
+                + " Z:" + amount + " (" + amountCents + "c)"
+                + (authCode != null && !authCode.isEmpty() ? (" Auth:" + authCode) : ""));
+        g.vpisiKronologijoPaytenDebug("PAYTEN REQUEST JSON R:" + racunId + " Poz:" + pozicijaId + " Op:" + opClass
+                + " Comp:" + activityMain + "/" + activitySplash
+                + " JSON:" + maskedJsonRequest);
 
         Intent intent = new Intent();
         intent.setComponent(new ComponentName(activityMain, activitySplash));
@@ -209,7 +212,7 @@ public class PaytenPaymentService {
         if ("purchase".equalsIgnoreCase(opClass)) {
             PaymentRecoveryManager.clearPaytenPendingPayment(context);
             PaymentRecoveryManager.savePaytenPendingPayment(context, transactionId, String.valueOf(racunId), String.valueOf(amountCents), PaymentRecoveryManager.PAYTEN_STATE_PENDING_POS);
-            g.vpisiKronologijo("PAYTEN SHRAMBA STANJA: R:" + racunId + " NovoStanje:PENDING");
+            g.vpisiKronologijoPaytenDebug("PAYTEN SHRAMBA STANJA: R:" + racunId + " NovoStanje:PENDING Z:" + amountCents + "c");
         }
         g.setPayTenIntransaction(true);
         g.setZadnjiPayTenARacunId(racunId);
@@ -276,7 +279,9 @@ public class PaytenPaymentService {
 
         String jsonString = seq.toString();
         Log.i(TAG, "PayTen Odgovor JSON: " + jsonString);
-        logLongPaytenJson(g, "PAYTEN RESPONSE JSON R:" + racunId + opTag, jsonString);
+        if (g.isPaytenDebugEnabled()) {
+            logLongPaytenJson(g, "PAYTEN RESPONSE JSON R:" + racunId + opTag, jsonString);
+        }
 
         try {
             JSONObject root = new JSONObject(jsonString);
@@ -373,10 +378,13 @@ public class PaytenPaymentService {
             Log.e(TAG, "Napaka pri razčlenjevanju PayTen odgovora: " + e.getMessage(), e);
             resp.setResult("Napaka");
             resp.setpFault("JSON parse napaka: " + e.getMessage());
-            g.vpisiKronologijo("PAYTEN RESPONSE PARSE NAPAKA R:" + racunId + opTag + " " + e.getMessage());
+            String snippet = !g.isPaytenDebugEnabled()
+                    ? (" Raw:" + (jsonString.length() > 500 ? jsonString.substring(0, 500) + "..." : jsonString))
+                    : "";
+            g.vpisiKronologijo("PAYTEN RESPONSE PARSE NAPAKA R:" + racunId + opTag + " " + e.getMessage() + snippet);
         }
 
-        g.vpisiKronologijoDebugL1("PAYTEN PARSED R:" + racunId + opTag
+        g.vpisiKronologijoPaytenDebug("PAYTEN PARSED R:" + racunId + opTag
                 + " Result:" + resp.getResult()
                 + " Code:" + resp.getCode()
                 + " Msg:" + resp.getMessage()

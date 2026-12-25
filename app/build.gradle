@@ -35,7 +35,7 @@ if (isReleaseBuild) {
 }
 
 android {
-    namespace 'si.ros.RosKasa'
+    namespace = 'si.ros.RosKasa'
     compileSdk 36
 
     defaultConfig {
@@ -59,7 +59,7 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
     buildFeatures {
-        viewBinding true
+        viewBinding = true
     }
 }
 

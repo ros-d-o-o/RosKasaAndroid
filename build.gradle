@@ -2,6 +2,6 @@ plugins {
     id 'com.android.application' version '9.4.1' apply false
 }
 
-task clean(type: Delete) {
-    delete rootProject.buildDir
+tasks.register('clean', Delete) {
+    delete rootProject.layout.buildDirectory
 }

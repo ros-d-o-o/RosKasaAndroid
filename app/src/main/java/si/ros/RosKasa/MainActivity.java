@@ -236,13 +236,15 @@ public class MainActivity extends AppCompatActivity {
                 result -> {
                     int rc = result.getResultCode();
                     android.content.Intent resData = result.getData();
-                    Globals.getInstance().vpisiKronologijoDebugL1("PAYTEN LAUNCHER RESULT R:" + Globals.getInstance().getZadnjiPayTenARacunId()
-                            + " resultCode:" + rc + " hasData:" + (resData != null));
+                    Globals g = Globals.getInstance();
+                    g.vpisiKronologijoPaytenDebug("PAYTEN LAUNCHER RESULT R:" + g.getZadnjiPayTenARacunId()
+                            + " resultCode:" + rc + " hasData:" + (resData != null)
+                            + (resData != null ? (" Extras:" + si.ros.RosKasa.payment.PaytenPaymentService.summarizeIntentExtras(resData)) : ""));
                     if (paymentResultListener != null) {
                         paymentResultListener.onPaytenResult(rc, resData);
                     } else {
-                        Globals.getInstance().vpisiKronologijo("PAYTEN RESULT SIROTA (listener=null) R:"
-                                + Globals.getInstance().getZadnjiPayTenARacunId()
+                        g.vpisiKronologijo("PAYTEN RESULT SIROTA (listener=null) R:"
+                                + g.getZadnjiPayTenARacunId()
                                 + " resultCode:" + rc + " hasData:" + (resData != null)
                                 + (resData != null ? (" Extras:" + si.ros.RosKasa.payment.PaytenPaymentService.summarizeIntentExtras(resData)) : ""));
                     }
@@ -254,8 +256,10 @@ public class MainActivity extends AppCompatActivity {
                 result -> {
                     int rc = result.getResultCode();
                     android.content.Intent resData = result.getData();
-                    Globals.getInstance().vpisiKronologijoDebugL1("SIXTAP LAUNCHER RESULT R:" + Globals.getInstance().getZadnjiSixRacunId()
-                            + " resultCode:" + rc + " hasData:" + (resData != null) + " hasListener:" + (paymentResultListener != null));
+                    Globals g = Globals.getInstance();
+                    g.vpisiKronologijoSixTapDebug("SIXTAP LAUNCHER RESULT R:" + g.getZadnjiSixRacunId()
+                            + " resultCode:" + rc + " hasData:" + (resData != null) + " hasListener:" + (paymentResultListener != null)
+                            + (resData != null ? (" Extras:" + si.ros.RosKasa.payment.SixTapPaymentService.summarizeIntentExtras(resData)) : ""));
                     if (paymentResultListener != null) {
                         paymentResultListener.onSixTapResult(rc, resData);
                     } else {
@@ -390,9 +394,7 @@ public class MainActivity extends AppCompatActivity {
         if (!g.isRecoverTapOn()) {
             return;
         }
-        if (!g.isKronologIzklop() && g.isDebugL1()) {
-            g.vpisiKronologijo("SIXTAP TryGetPendingPayment VKLOPLJEN");
-        }
+        g.vpisiKronologijoSixTapDebug("SIXTAP TryGetPendingPayment VKLOPLJEN");
 
         // 1. Preveri, ali obstaja že potrjena POS transakcija
         si.ros.RosKasa.payment.models.SixTapResponse confirmedResp = new si.ros.RosKasa.payment.models.SixTapResponse();
@@ -631,12 +633,12 @@ public class MainActivity extends AppCompatActivity {
                         slip.setAuthReference(!authNum.isEmpty() ? authNum : (resp.getAcqreference() != null ? resp.getAcqreference() : ""));
                         slip.setAvtorizacija("PAY");
                         slip.setStrmId(tocId);
-                        Globals.getInstance().vpisiKronologijo("SIXTAP setSlipEma R:" + racunId + " Kartica:" + slip.getStevilkaKartice() + " Auth:" + slip.getAuthNumber() + " M_REF: " + resp.getPaymentSolutionReference() + " Op: " + slip.getStType() + " STRM:" + tocId);
+                        Globals.getInstance().vpisiKronologijoSixTapDebug("SIXTAP setSlipEma START R:" + racunId + " Kartica:" + slip.getStevilkaKartice() + " Auth:" + slip.getAuthNumber() + " M_REF:" + resp.getPaymentSolutionReference() + " Op:" + slip.getStType() + " STRM:" + tocId);
                         boolean slipOk = RosKasaSoapClient.setSlipEma(prefs.getServerUrl(), prefs.getToken(), slip);
                         if (slipOk) {
-                            Globals.getInstance().vpisiKronologijo("SIXTAP setSlipEma USPEH R:" + racunId);
+                            Globals.getInstance().vpisiKronologijo("SIXTAP setSlipEma USPEH R:" + racunId + " Op:" + slip.getStType() + " M_REF:" + resp.getPaymentSolutionReference() + " Auth:" + slip.getAuthNumber() + " Kartica:" + slip.getStevilkaKartice());
                         } else {
-                            Globals.getInstance().vpisiKronologijo("SIXTAP setSlipEma OPOZORILO: strežnik ni potrdil slipa R:" + racunId);
+                            Globals.getInstance().vpisiKronologijo("SIXTAP setSlipEma OPOZORILO: strežnik ni potrdil slipa R:" + racunId + " Op:" + slip.getStType() + " M_REF:" + resp.getPaymentSolutionReference());
                         }
 
                         // 2. setRacun
