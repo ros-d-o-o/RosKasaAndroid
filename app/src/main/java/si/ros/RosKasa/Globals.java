@@ -803,6 +803,24 @@ public class Globals {
         vpisiKronologijo(opisOperacije);
     }
 
+    public boolean isPaytenDebugEnabled() {
+        return !this.kronologIzklop && this.debugL1;
+    }
+
+    public boolean isSixTapDebugEnabled() {
+        return !this.kronologIzklop && (this.debugL1 || this.sixTapDebug);
+    }
+
+    public void vpisiKronologijoPaytenDebug(String opisOperacije) {
+        if (!isPaytenDebugEnabled()) return;
+        vpisiKronologijo(opisOperacije);
+    }
+
+    public void vpisiKronologijoSixTapDebug(String opisOperacije) {
+        if (!isSixTapDebugEnabled()) return;
+        vpisiKronologijo(opisOperacije);
+    }
+
     /**
      * Loads startup parameters from MobileSetupTp into Globals instance
      */

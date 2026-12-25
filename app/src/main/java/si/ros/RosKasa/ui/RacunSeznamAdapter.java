@@ -1,6 +1,7 @@
 package si.ros.RosKasa.ui;
 
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -48,16 +49,21 @@ public class RacunSeznamAdapter extends RecyclerView.Adapter<RacunSeznamAdapter.
         return null;
     }
 
-    public void selectByRacunId(int racunId) {
-        if (racunId <= 0) return;
+    public int getSelectedPosition() {
+        return selectedPosition;
+    }
+
+    public int selectByRacunId(int racunId) {
+        if (racunId <= 0) return -1;
         for (int i = 0; i < items.size(); i++) {
             RacunSeznamItem it = items.get(i);
             if (it != null && it.getRacunId() == racunId) {
                 selectedPosition = i;
                 notifyDataSetChanged();
-                return;
+                return i;
             }
         }
+        return -1;
     }
 
     @NonNull
@@ -138,14 +144,25 @@ public class RacunSeznamAdapter extends RecyclerView.Adapter<RacunSeznamAdapter.
         holder.tvStatus.setText(statusDesc);
 
         boolean isSelected = (position == selectedPosition);
+        float density = holder.itemView.getResources().getDisplayMetrics().density;
+        GradientDrawable bgDrawable = new GradientDrawable();
+        bgDrawable.setColor(baseBg);
+        bgDrawable.setCornerRadius(6f * density);
         if (isSelected) {
-            // Svetlejši poudarek ob izbiri vrstice, da ostane jasno vidna izbrana vrstica
-            holder.itemView.setBackgroundColor(Color.parseColor("#0288D1"));
+            // Izrazit rumeni okvir okoli označenega/aktivnega računa (ohrani osnovno statusno barvo vrstice)
+            bgDrawable.setStroke(Math.round(4f * density), Color.parseColor("#FFEB3B"));
             holder.itemView.setAlpha(1.0f);
+            holder.tvMarker.setTextColor(Color.parseColor("#FFF9C4"));
         } else {
-            holder.itemView.setBackgroundColor(baseBg);
-            holder.itemView.setAlpha(0.92f);
+            holder.itemView.setAlpha(0.90f);
+            holder.tvMarker.setTextColor(Color.parseColor("#CCCCCC"));
         }
+        int padL = holder.itemView.getPaddingLeft();
+        int padT = holder.itemView.getPaddingTop();
+        int padR = holder.itemView.getPaddingRight();
+        int padB = holder.itemView.getPaddingBottom();
+        holder.itemView.setBackground(bgDrawable);
+        holder.itemView.setPadding(padL, padT, padR, padB);
 
         holder.itemView.setOnClickListener(v -> {
             long clickTime = System.currentTimeMillis();

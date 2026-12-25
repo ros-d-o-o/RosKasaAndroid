@@ -2050,24 +2050,15 @@ public class PlacilaFragment extends Fragment {
                     SixTapResponse resp = SixTapPaymentService.parseResponseIntent(data, racunId, op);
                     if (resp.isSuccess()) {
                         String sessionId = resp.getpWpiSessionId() != null ? resp.getpWpiSessionId() : (Globals.getInstance().getZadnjiWpiSessionId() != null ? Globals.getInstance().getZadnjiWpiSessionId() : "");
-                        String errCond = resp.getErrorCondition() != null && !resp.getErrorCondition().isEmpty() ? resp.getErrorCondition() : "WPI_ERR_COND_NONE";
                         String remark = resp.getRemark() != null ? resp.getRemark() : "";
                         String znesekStr = String.format(Locale.GERMANY, "%.2f", skupajZnesek).replace(",00", ",0");
                         String authAmt = resp.getAuthorizedAmount() != null ? resp.getAuthorizedAmount() : "";
-                        String tipAmt = resp.getTipAmount() != null ? resp.getTipAmount() : "";
                         String pSolRef = resp.getPaymentSolutionReference() != null ? resp.getPaymentSolutionReference() : "";
 
-                        // SIXTAP RESULT OK R:61556 LokalReference R:8e4ee40a-43d1-4c34-a0c0-0167f4c4a554 SIXTAP WPI_SVC_CANCEL_PAYMENT result: WPI_RESULT_SUCCESS Error: WPI_ERR_COND_NONE za M_REF:  remark:  SESSION_ID: 6B7A3073747C4D59AC55
-                        Globals.getInstance().vpisiKronologijo("SIXTAP RESULT OK R:" + racunId + " LokalReference R:" + mRef + " SIXTAP " + op + " result: WPI_RESULT_SUCCESS Error: " + errCond + " za M_REF: " + pSolRef + " remark: " + remark + " SESSION_ID: " + sessionId);
-
-                        // SIXTAP WPI_RESULT_SUCCESS za  R:61556 reference: 8e4ee40a-43d1-4c34-a0c0-0167f4c4a554 paymentSolutionReference:  authorizedAmount:  tipAmount:  Z:3,52
-                        Globals.getInstance().vpisiKronologijo("SIXTAP WPI_RESULT_SUCCESS za  R:" + racunId + " reference: " + mRef + " paymentSolutionReference: " + pSolRef + " authorizedAmount: " + authAmt + " tipAmount: " + tipAmt + " Z:" + znesekStr);
-
-                        // SIXTAP setSlipEma R:61556 M_REF:  Op: WPI_SVC_CANCEL_PAYMENT
-                        Globals.getInstance().vpisiKronologijo("SIXTAP setSlipEma R:" + racunId + " M_REF: " + pSolRef + " Op: " + op);
-
-                        // SIXTAP ClearPendingPayment ReqEmaAfterRefund=6  R:61556
-                        Globals.getInstance().vpisiKronologijo("SIXTAP ClearPendingPayment ReqEmaAfterRefund=" + pozicijaId + "  R:" + racunId);
+                        Globals.getInstance().vpisiKronologijo("SIXTAP RESULT OK R:" + racunId + " Op:" + op
+                                + " M_REF:" + pSolRef + " OrigRef:" + mRef + " Z:" + znesekStr + " AuthAmt:" + authAmt
+                                + " Session:" + sessionId + " Remark:" + remark);
+                        Globals.getInstance().vpisiKronologijoSixTapDebug("SIXTAP ClearPendingPayment ReqEmaAfterRefund=" + pozicijaId + " R:" + racunId);
 
                         disableEkran("Knjiženje storno slipa na strežnik...");
                         executor.execute(() -> {
@@ -2092,11 +2083,12 @@ public class PlacilaFragment extends Fragment {
                                 slip.setAuthReference(resp.getAcqreference() != null ? resp.getAcqreference() : mRef);
                                 slip.setAvtorizacija("REF");
 
+                                Globals.getInstance().vpisiKronologijoSixTapDebug("SIXTAP setSlipEma storno START R:" + racunId + " Op:" + op + " M_REF:" + slip.getAcqTransRef());
                                 boolean slipOk = RosKasaSoapClient.setSlipEma(serverUrl, token, slip);
                                 if (slipOk) {
-                                    Globals.getInstance().vpisiKronologijo("SIXTAP setSlipEma storno USPEH R:" + racunId);
+                                    Globals.getInstance().vpisiKronologijo("SIXTAP setSlipEma storno USPEH R:" + racunId + " Op:" + op + " M_REF:" + slip.getAcqTransRef());
                                 } else {
-                                    Globals.getInstance().vpisiKronologijo("SIXTAP setSlipEma storno OPOZORILO: strežnik ni potrdil slipa R:" + racunId);
+                                    Globals.getInstance().vpisiKronologijo("SIXTAP setSlipEma storno OPOZORILO: strežnik ni potrdil slipa R:" + racunId + " Op:" + op + " M_REF:" + slip.getAcqTransRef());
                                 }
                                 PaymentRecoveryManager.clearAllRecoveryData(requireContext());
 
@@ -2117,8 +2109,9 @@ public class PlacilaFragment extends Fragment {
                     } else {
                         PaymentRecoveryManager.clearAllRecoveryData(requireContext());
                         String sessionId = resp.getpWpiSessionId() != null ? resp.getpWpiSessionId() : "";
-                        Globals.getInstance().vpisiKronologijo("SIXTAP RESULT OK R:" + racunId + " LokalReference R:" + mRef + " SIXTAP " + op + " result: WPI_RESULT_FAILURE Error: " + resp.getErrorCondition() + " za M_REF:  remark: " + resp.getRemark() + " SESSION_ID: " + sessionId + (resp.getpFault().isEmpty() ? "" : (" Fault:" + resp.getpFault())));
-                        Globals.getInstance().vpisiKronologijo("SIXTAP ClearPendingPayment ReqEmaAfterRefund=" + pozicijaId + " Error:" + resp.getErrorCondition() + "  R:" + racunId);
+                        Globals.getInstance().vpisiKronologijo("SIXTAP RESULT FAIL R:" + racunId + " Op:" + op + " OrigRef:" + mRef
+                                + " Err:" + resp.getErrorCondition() + " Remark:" + resp.getRemark() + " Session:" + sessionId
+                                + (resp.getpFault().isEmpty() ? "" : (" Fault:" + resp.getpFault())));
 
                         new androidx.appcompat.app.AlertDialog.Builder(requireContext())
                                 .setTitle("Napaka storno SixTap")
@@ -2151,7 +2144,6 @@ public class PlacilaFragment extends Fragment {
         final BigDecimal skupajZnesek = znesek.add(napitnina);
         final String mRef = pl.getMRef();
 
-        Globals.getInstance().vpisiKronologijo("PAYTEN void za R:" + racunId + " Poz:" + pozicijaId + " Z:" + skupajZnesek + " M_REF:" + mRef);
         Intent paytenIntent = PaytenPaymentService.buildPaymentIntent(requireContext(), racunId, pozicijaId, skupajZnesek, "void", mRef);
         disableEkran("Storniranje na POS terminalu (PayTen void)...");
 
@@ -2187,12 +2179,12 @@ public class PlacilaFragment extends Fragment {
                                 slip.setAuthReference(resp.getpAuthorizationCode() != null ? resp.getpAuthorizationCode() : mRef);
                                 slip.setAvtorizacija("REF");
 
-                                Globals.getInstance().vpisiKronologijo("PAYTEN setSlipEma void R:" + racunId + " M_REF:" + slip.getAcqTransRef() + " Auth:" + slip.getAuthReference());
+                                Globals.getInstance().vpisiKronologijoPaytenDebug("PAYTEN setSlipEma void START R:" + racunId + " M_REF:" + slip.getAcqTransRef() + " Auth:" + slip.getAuthReference());
                                 boolean slipOk = RosKasaSoapClient.setSlipEma(serverUrl, token, slip);
                                 if (slipOk) {
-                                    Globals.getInstance().vpisiKronologijo("PAYTEN setSlipEma void USPEH R:" + racunId);
+                                    Globals.getInstance().vpisiKronologijo("PAYTEN setSlipEma void USPEH R:" + racunId + " M_REF:" + slip.getAcqTransRef() + " Auth:" + slip.getAuthReference());
                                 } else {
-                                    Globals.getInstance().vpisiKronologijo("PAYTEN setSlipEma void OPOZORILO: strežnik ni potrdil slipa R:" + racunId);
+                                    Globals.getInstance().vpisiKronologijo("PAYTEN setSlipEma void OPOZORILO: strežnik ni potrdil slipa R:" + racunId + " M_REF:" + slip.getAcqTransRef());
                                 }
                                 PaymentRecoveryManager.clearAllRecoveryData(requireContext());
 
@@ -3087,7 +3079,6 @@ public class PlacilaFragment extends Fragment {
                 @Override
                 public void onProceedLaunch() {
                     Globals.getInstance().setPayTenAPlaciloId(placiloId);
-                    Globals.getInstance().vpisiKronologijo("PAYTEN purchase za R:" + racunId + " Z:" + zaplacilo);
                     android.content.Intent paytenIntent = PaytenPaymentService.buildPaymentIntent(requireContext(), racunId, 0, zaplacilo, "purchase", null);
                     disableEkran("Čakam na plačilo PayTen...");
                     activity.launchPayten(paytenIntent, new MainActivity.PaymentResultListener() {
@@ -3194,9 +3185,9 @@ public class PlacilaFragment extends Fragment {
                 resp.setpZnesek(zaplacilo);
                 resp.setpOperacija("purchase");
                 PaymentRecoveryManager.saveConfirmedPaytenTransaction(requireContext(), resp, PaymentRecoveryManager.PAYTEN_STATE_POS_CONFIRMED);
-                Globals.getInstance().vpisiKronologijo("PAYTEN SHRAMBA STANJA: R:" + racunId + " NovoStanje:CONFIRMED");
+                Globals.getInstance().vpisiKronologijoPaytenDebug("PAYTEN SHRAMBA STANJA: R:" + racunId + " NovoStanje:CONFIRMED");
                 BigDecimal znesekPOS = resp.getZnesekPOS().compareTo(BigDecimal.ZERO) > 0 ? resp.getZnesekPOS() : zaplacilo;
-                Globals.getInstance().vpisiKronologijo("PAYTEN RESULT OK R:" + racunId + " M_REF:" + resp.getPaymentSolutionReference() + " Auth:" + resp.getpAuthorizationCode() + " ZPOS:" + znesekPOS + " Tip:" + resp.getpNapitnina() + " Code:" + resp.getCode());
+                Globals.getInstance().vpisiKronologijo("PAYTEN RESULT OK R:" + racunId + " Op:purchase M_REF:" + resp.getPaymentSolutionReference() + " Auth:" + resp.getpAuthorizationCode() + " ZPOS:" + znesekPOS + " Tip:" + resp.getpNapitnina() + " Code:" + resp.getCode() + " Card:" + resp.getCardNumber());
                 zakljuciUspesnoPosPlacilo(nacinNaziv, placiloId, znesekPOS, resp.getCardNumber(), resp.getPaymentSolutionReference(),
                         null, resp.getReceipt(), resp.getClient(), resp.getApplicationIdentifier(), resp.getpAuthorizationCode(),
                         resp.getpAuthorizationCode(), resp.getpNapitnina(), "purchase");
@@ -3228,7 +3219,6 @@ public class PlacilaFragment extends Fragment {
                 PaymentRecoveryManager.saveConfirmedPOSTransaction(requireContext(), resp, PaymentRecoveryManager.POS_STATE_POS_CONFIRMED);
                 BigDecimal znesekPOS = resp.getZnesekPOS().compareTo(BigDecimal.ZERO) > 0 ? resp.getZnesekPOS() : zaplacilo;
 
-                String ref = resp.getReference() != null && !resp.getReference().isEmpty() ? resp.getReference() : String.valueOf(racunId);
                 String mRef = resp.getPaymentSolutionReference() != null ? resp.getPaymentSolutionReference() : "";
                 String authAmt = resp.getAuthorizedAmount() != null ? resp.getAuthorizedAmount() : "";
                 String tipAmt = resp.getTipAmount() != null ? resp.getTipAmount() : "";
@@ -3237,20 +3227,13 @@ public class PlacilaFragment extends Fragment {
                 String znesekPOSStr = String.format(Locale.GERMANY, "%.2f", znesekPOS).replace(",00", ",0");
                 String zaplaciloStr = String.format(Locale.GERMANY, "%.2f", zaplacilo).replace(",00", ",0");
 
-                // Kronologija uspešnega SixTap plačila (točno po vzorcu iz uporabnikovih specifikacij):
-                // 1. RESULT OK
-                Globals.getInstance().vpisiKronologijo("SIXTAP RESULT OK R:" + racunId + " LokalReference R:" + ref + " SIXTAP " + SixTapPaymentService.OP_PAYMENT + " result: WPI_RESULT_SUCCESS Error: WPI_ERR_COND_NONE za M_REF: " + mRef + " remark: " + remark + " SESSION_ID: " + sessionId);
-
-                // 2. Kontrola napitnina (če je napitnina)
+                Globals.getInstance().vpisiKronologijo("SIXTAP RESULT OK R:" + racunId + " Op:" + SixTapPaymentService.OP_PAYMENT
+                        + " M_REF:" + mRef + " Auth:" + resp.getAuthNumber() + " Z:" + zaplaciloStr + " ZPOS:" + znesekPOS
+                        + " Tip:" + resp.getpNapitnina() + " AuthAmt:" + authAmt + " Session:" + sessionId + " Remark:" + remark);
+                Globals.getInstance().vpisiKronologijoSixTapDebug("SIXTAP SHRAMBA STANJA: R:" + racunId + " NovoStanje:CONFIRMED Session:" + sessionId);
                 if (resp.getTipAmount() != null && !resp.getTipAmount().isEmpty() && !"0".equals(resp.getTipAmount())) {
-                    Globals.getInstance().vpisiKronologijo("SIXTAP Kontrola napitnina R:" + racunId + " " + SixTapPaymentService.OP_PAYMENT + " znesek: " + zaplaciloStr + " znesekPOS: " + znesekPOSStr + " napitnina: " + tipAmt + " TapOn napitnina: " + tipAmt);
+                    Globals.getInstance().vpisiKronologijoSixTapDebug("SIXTAP Kontrola napitnina R:" + racunId + " " + SixTapPaymentService.OP_PAYMENT + " znesek:" + zaplaciloStr + " znesekPOS:" + znesekPOSStr + " tipAmount:" + tipAmt);
                 }
-
-                // 3. WPI_SVC_PAYMENT
-                Globals.getInstance().vpisiKronologijo("SIXTAP " + SixTapPaymentService.OP_PAYMENT + " za  R:" + racunId + " reference: " + ref + " paymentSolutionReference: " + mRef + " authorizedAmount: " + authAmt + " tipAmount: " + tipAmt);
-
-                // 4. WPI_RESULT_SUCCESS
-                Globals.getInstance().vpisiKronologijo("SIXTAP WPI_RESULT_SUCCESS za  R:" + racunId + " reference: " + ref + " paymentSolutionReference: " + mRef + " authorizedAmount: " + authAmt + " tipAmount: " + tipAmt + " Z:" + zaplaciloStr);
 
                 zakljuciUspesnoPosPlacilo(nacinNaziv, placiloId, znesekPOS, resp.getCardnumber(), resp.getPaymentSolutionReference(),
                         resp.getpWpiSessionId(), resp.getClient(), resp.getMerchant(), resp.getApplicationIdentifier(), resp.getAcqreference(),
@@ -3261,8 +3244,9 @@ public class PlacilaFragment extends Fragment {
                 String remark = resp.getRemark() != null ? resp.getRemark() : "";
                 String sessionId = resp.getpWpiSessionId() != null ? resp.getpWpiSessionId() : (Globals.getInstance().getZadnjiWpiSessionId() != null ? Globals.getInstance().getZadnjiWpiSessionId() : "");
 
-                Globals.getInstance().vpisiKronologijo("SIXTAP RESULT OK R:" + racunId + " LokalReference R: SIXTAP " + SixTapPaymentService.OP_PAYMENT + " result: WPI_RESULT_FAILURE Error: " + errCond + " za M_REF:  remark: " + remark + " SESSION_ID: " + sessionId + (resp.getpFault().isEmpty() ? "" : (" Fault:" + resp.getpFault())));
-                Globals.getInstance().vpisiKronologijo("SIXTAP ClearPendingPayment paymentSolutionReference=null " + errCond + "  R:" + racunId);
+                Globals.getInstance().vpisiKronologijo("SIXTAP RESULT FAIL R:" + racunId + " Op:" + SixTapPaymentService.OP_PAYMENT
+                        + " Err:" + errCond + " Remark:" + remark + " Session:" + sessionId
+                        + (resp.getpFault().isEmpty() ? "" : (" Fault:" + resp.getpFault())));
 
                 new androidx.appcompat.app.AlertDialog.Builder(requireContext())
                         .setTitle("Napaka SixTap")
@@ -3276,9 +3260,9 @@ public class PlacilaFragment extends Fragment {
             final String sessionId = g.getZadnjiWpiSessionId() != null ? g.getZadnjiWpiSessionId() : "";
             int amountCents = zaplacilo.multiply(new BigDecimal(100)).setScale(0, RoundingMode.HALF_UP).intValue();
 
-            // Kronologija ob preklicu s strani uporabnika:
-            Globals.getInstance().vpisiKronologijo("SIXTAP RESULT OK R:" + racunId + " LokalReference R: SIXTAP " + SixTapPaymentService.OP_PAYMENT + " result: WPI_RESULT_FAILURE Error: WPI_ERR_COND_USER_CANCEL za M_REF:  remark: Transaction cancelled by user. SESSION_ID: " + sessionId + " resultCode:" + resultCode + " hasData:" + (data != null) + (data != null ? (" Extras:" + SixTapPaymentService.summarizeIntentExtras(data)) : ""));
-            Globals.getInstance().vpisiKronologijo("SIXTAP ClearPendingPayment paymentSolutionReference=null WPI_ERR_COND_USER_CANCEL  R:" + racunId);
+            Globals.getInstance().vpisiKronologijo("SIXTAP RESULT CANCEL/FAIL R:" + racunId + " Op:" + SixTapPaymentService.OP_PAYMENT
+                    + " Session:" + sessionId + " resultCode:" + resultCode + " hasData:" + (data != null)
+                    + (data != null ? (" Extras:" + SixTapPaymentService.summarizeIntentExtras(data)) : ""));
 
             if (g.isSixTapManualLast() || g.isSixTapAutoLast()) {
                 PaymentRecoveryManager.saveRecoveryPayment(requireContext(), sessionId, String.valueOf(racunId), String.valueOf(amountCents),
@@ -3518,7 +3502,7 @@ public class PlacilaFragment extends Fragment {
         }
         if (Globals.getInstance().isPayTenA() && "purchase".equalsIgnoreCase(operacija)) {
             PaymentRecoveryManager.setPaytenState(requireContext(), PaymentRecoveryManager.PAYTEN_STATE_LOCAL_RECORDED);
-            Globals.getInstance().vpisiKronologijo("PAYTEN SHRAMBA STANJA: R:" + racunId + " NovoStanje:LOCAL_RECORDED");
+            Globals.getInstance().vpisiKronologijoPaytenDebug("PAYTEN SHRAMBA STANJA: R:" + racunId + " NovoStanje:LOCAL_RECORDED");
         }
         currentRacun.preracunajVsote();
         if (currentRacun.getPlacano().compareTo(currentRacun.getZnesek()) >= 0) {
@@ -3570,27 +3554,38 @@ public class PlacilaFragment extends Fragment {
                 slip.setAvtorizacija("PAY");
                 slip.setStrmId(tocId);
 
-                String posTag = Globals.getInstance().isPayTenA() ? "PAYTEN" : "SIXTAP";
-                Globals.getInstance().vpisiKronologijo(posTag + " setSlipEma R:" + racunId + " Kartica:" + slip.getStevilkaKartice() + " Auth:" + slip.getAuthNumber() + " M_REF: " + mRef + " Op: " + op);
+                boolean isPayten = Globals.getInstance().isPayTenA();
+                String posTag = isPayten ? "PAYTEN" : "SIXTAP";
+                String slipStartMsg = posTag + " setSlipEma START R:" + racunId + " Kartica:" + slip.getStevilkaKartice() + " Auth:" + slip.getAuthNumber() + " M_REF:" + mRef + " Op:" + op;
+                if (isPayten) {
+                    Globals.getInstance().vpisiKronologijoPaytenDebug(slipStartMsg);
+                } else {
+                    Globals.getInstance().vpisiKronologijoSixTapDebug(slipStartMsg);
+                }
 
                 boolean slipOk = RosKasaSoapClient.setSlipEma(serverUrl, token, slip);
                 if (slipOk) {
-                    Globals.getInstance().vpisiKronologijo(posTag + " setSlipEma USPEH R:" + racunId);
+                    Globals.getInstance().vpisiKronologijo(posTag + " setSlipEma USPEH R:" + racunId + " Op:" + op + " M_REF:" + mRef + " Auth:" + slip.getAuthNumber() + " Kartica:" + slip.getStevilkaKartice());
                 } else {
-                    Globals.getInstance().vpisiKronologijo(posTag + " setSlipEma OPOZORILO: strežnik ni potrdil slipa R:" + racunId);
+                    Globals.getInstance().vpisiKronologijo(posTag + " setSlipEma OPOZORILO: strežnik ni potrdil slipa R:" + racunId + " Op:" + op + " M_REF:" + mRef);
                 }
 
                 // 2. setRacun
-                Globals.getInstance().vpisiKronologijo("setRacun START R:" + racunId + " Znesek:" + znesekRacuna + " Placano:" + currentRacun.getPlacano());
+                String racStartMsg = posTag + " setRacun START R:" + racunId + " Znesek:" + znesekRacuna + " Placano:" + currentRacun.getPlacano();
+                if (isPayten) {
+                    Globals.getInstance().vpisiKronologijoPaytenDebug(racStartMsg);
+                } else {
+                    Globals.getInstance().vpisiKronologijoSixTapDebug(racStartMsg);
+                }
                 GetRacunRsTp response = RosKasaSoapClient.setRacun(serverUrl, token, mobileId, currentRacun);
-                Globals.getInstance().vpisiKronologijo("setRacun USPEH R:" + racunId);
+                Globals.getInstance().vpisiKronologijo(posTag + " setRacun USPEH R:" + racunId + " Znesek:" + znesekRacuna + " Placano:" + currentRacun.getPlacano() + " STATUS:" + currentRacun.getStatus());
                 mainHandler.post(() -> {
                     enableEkran();
                     // Posodobi stanje okrevanja po uspešni sinhronizaciji na strežnik
                     if (Globals.getInstance().isPayTenA() && "purchase".equalsIgnoreCase(operacija)) {
                         Globals.getInstance().setPayTenIntransaction(false);
                         PaymentRecoveryManager.setPaytenState(requireContext(), PaymentRecoveryManager.PAYTEN_STATE_COMPLETED);
-                        Globals.getInstance().vpisiKronologijo("PAYTEN SHRAMBA STANJA: R:" + racunId + " NovoStanje:COMPLETED");
+                        Globals.getInstance().vpisiKronologijoPaytenDebug("PAYTEN SHRAMBA STANJA: R:" + racunId + " NovoStanje:COMPLETED");
                     } else {
                         PaymentRecoveryManager.clearAllRecoveryData(requireContext());
                     }
