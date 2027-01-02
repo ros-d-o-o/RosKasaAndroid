@@ -34,6 +34,26 @@
     <string name="btn_test_tiskanja">Test tiskanja</string>
     <string name="btn_nazaj">Nazaj</string>
     <string name="btn_potrdi">Potrdi</string>
+    <string name="btn_preklici">Prekliči</string>
+
+    <!-- Neuspešen zagon in servisna sprememba URL -->
+    <string name="startup_error_default">Povezava s strežnikom ni uspela.</string>
+    <string name="btn_retry_startup">Ponovi zagon</string>
+    <string name="btn_change_server_url">Spremeni URL strežnika</string>
+    <string name="btn_close_app">Zapri aplikacijo</string>
+    <string name="change_url_password_title">Servisna sprememba URL</string>
+    <string name="change_url_password_prompt">Za spremembo URL strežnika vnesite servisno geslo:</string>
+    <string name="change_url_password_hint">Servisno geslo</string>
+    <string name="change_url_wrong_password">Napačno geslo!</string>
+    <string name="change_url_title">Sprememba URL strežnika</string>
+    <string name="change_url_preserved_info">Mobile ID: %1$s (ostane enak)  |  Token: ohranjen</string>
+    <string name="change_url_new_label">Nov URL strežnika:</string>
+    <string name="btn_verify_and_save">Preveri in shrani</string>
+    <string name="change_url_empty">Vnesite URL strežnika.</string>
+    <string name="change_url_no_internet">Ni internetne povezave! Preverjanje URL-ja ni mogoče.</string>
+    <string name="change_url_verifying">Preverjam povezavo s strežnikom&#8230;</string>
+    <string name="change_url_verify_failed">Strežnik se ne odziva ali URL ni pravilen. Stari URL ostaja shranjen.\n%1$s</string>
+    <string name="change_url_saved_ok">Nov URL uspešno preverjen in shranjen!</string>
 
     <!-- Polja za prvi zagon -->
     <string name="lbl_url">Strežnik URL:</string>

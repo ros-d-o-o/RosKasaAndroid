@@ -528,7 +528,57 @@ public class RosKasaSoapClient {
         }
     }
 
+    /**
+     * Preveri, ali se nov URL strežnika odziva in ali na njem veljata obstoječa MOBILE_ID in TOKEN.
+     * Ne spreminja Globals ali shranjenih nastavitev — kliče se pred shranjevanjem novega URL-ja.
+     */
+    public static MobileSetupTp verifyServerUrl(String candidateUrl, String token, int mobileId) throws Exception {
+        if (candidateUrl == null || candidateUrl.trim().isEmpty()) {
+            throw new IllegalArgumentException("Vnesite URL strežnika.");
+        }
+        String cleanUrl = formatEndpoint(candidateUrl);
+        if (cleanUrl.isEmpty() || (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://"))) {
+            throw new IllegalArgumentException("Neveljaven format URL-ja.");
+        }
+        try {
+            java.net.URI uri = java.net.URI.create(cleanUrl);
+            if (uri.getHost() == null || uri.getHost().trim().isEmpty()) {
+                throw new IllegalArgumentException("Neveljaven naslov strežnika (manjka gostitelj).");
+            }
+        } catch (IllegalArgumentException iae) {
+            throw new IllegalArgumentException("Neveljaven URL naslov: " + iae.getMessage(), iae);
+        }
+
+        int finalMobId = mobileId > 0 ? mobileId : 1;
+        MobileSetupTp setup = fetchMobileSetupRaw(cleanUrl, token, finalMobId, false, 10000, true);
+        if (setup == null) {
+            throw new Exception("Strežnik ni vrnil nastavitev naprave (MobileSetup).");
+        }
+
+        if (setup.getMobIni0() == null || setup.getMobIni0().trim().isEmpty()) {
+            try {
+                MobileSetupTp setup0 = fetchMobileSetupRaw(cleanUrl, token, 0, false, 10000, false);
+                if (setup0 != null) {
+                    if (setup0.getMobIni() != null && !setup0.getMobIni().trim().isEmpty()) {
+                        setup.setMobIni0(setup0.getMobIni());
+                    } else if (setup0.getMobIni0() != null && !setup0.getMobIni0().trim().isEmpty()) {
+                        setup.setMobIni0(setup0.getMobIni0());
+                    }
+                }
+            } catch (Exception e0) {
+                Log.w(TAG, "verifyServerUrl MOBINI0 opozorilo: " + e0.getMessage());
+            }
+        }
+        return setup;
+    }
+
     private static MobileSetupTp fetchMobileSetupRaw(String serverUrl, String token, int rawMobileId, boolean notifyOnFault) throws Exception {
+        return fetchMobileSetupRaw(serverUrl, token, rawMobileId, notifyOnFault, TIMEOUT_MS, false);
+    }
+
+    private static MobileSetupTp fetchMobileSetupRaw(String serverUrl, String token, int rawMobileId,
+                                                     boolean notifyOnFault, int timeoutMs,
+                                                     boolean requireMobileSetupNode) throws Exception {
         String methodName = "getAppConfig";
         String soapAction = NAMESPACE + "/" + methodName;
 
@@ -540,12 +590,16 @@ public class RosKasaSoapClient {
 
         SoapSerializationEnvelope envelope = createEnvelope(request);
         String fullEndpoint = formatEndpoint(serverUrl);
-        HttpTransportSE transport = new HttpTransportSE(fullEndpoint, TIMEOUT_MS);
+        HttpTransportSE transport = new HttpTransportSE(fullEndpoint, timeoutMs);
         transport.debug = true;
 
         MobileSetupTp setup = new MobileSetupTp();
 
-        callSoapTransport(transport, soapAction, envelope, methodName, "mobileId=" + rawMobileId);
+        if (notifyOnFault) {
+            callSoapTransport(transport, soapAction, envelope, methodName, "mobileId=" + rawMobileId);
+        } else {
+            transport.call(soapAction, envelope);
+        }
         if (transport.requestDump != null) Log.d(TAG, methodName + "(" + rawMobileId + ") Request XML: " + transport.requestDump);
         if (transport.responseDump != null) Log.d(TAG, methodName + "(" + rawMobileId + ") Response XML: " + transport.responseDump);
 
@@ -588,12 +642,17 @@ public class RosKasaSoapClient {
                 }
             }
 
-            // 2. Če pod-lastnost ni bila najdena, uporabi sam response objekt
+            // 2. Če pod-lastnost ni bila najdena
             if (msSoap == null) {
+                if (requireMobileSetupNode) {
+                    throw new Exception("Strežnik ni vrnil veljavnega objekta MobileSetup.");
+                }
                 msSoap = response;
             }
 
             setup = parseMobileSetupTp(msSoap);
+        } else if (requireMobileSetupNode) {
+            throw new Exception("Strežnik ni vrnil veljavnega SOAP odgovora.");
         }
         return setup;
     }

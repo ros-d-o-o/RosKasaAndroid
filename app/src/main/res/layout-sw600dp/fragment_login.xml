@@ -194,6 +194,53 @@
                 android:gravity="center"
                 android:layout_marginBottom="24dp" />
 
+            <!-- Prikazano samo ob neuspešnem zagonu (ko URL, MOBILE_ID in TOKEN že obstajajo) -->
+            <LinearLayout
+                android:id="@+id/layoutStartupError"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:background="#3A1F1F"
+                android:padding="14dp"
+                android:layout_marginBottom="18dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/tvStartupError"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/startup_error_default"
+                    android:textColor="#FFCDD2"
+                    android:textSize="14sp"
+                    android:layout_marginBottom="12dp" />
+
+                <Button
+                    android:id="@+id/btnRetryStartup"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:text="@string/btn_retry_startup"
+                    android:backgroundTint="@color/pos_accent_blue"
+                    android:textColor="#FFFFFF"
+                    android:layout_marginBottom="8dp" />
+
+                <Button
+                    android:id="@+id/btnChangeServerUrl"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:text="@string/btn_change_server_url"
+                    android:backgroundTint="#E65100"
+                    android:textColor="#FFFFFF"
+                    android:layout_marginBottom="8dp" />
+
+                <Button
+                    android:id="@+id/btnCloseApp"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:text="@string/btn_close_app"
+                    android:backgroundTint="@color/pos_accent_red"
+                    android:textColor="#FFFFFF" />
+            </LinearLayout>
+
             <Button
                 android:id="@+id/btnResetConfig"
                 android:layout_width="wrap_content"

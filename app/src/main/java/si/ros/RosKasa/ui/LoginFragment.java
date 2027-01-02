@@ -66,36 +66,7 @@ public class LoginFragment extends Fragment {
         updateUiMode();
 
         if (prefs.isRegistered()) {
-            // getAppConfig vedno svež ob zagonu (skladno z Delphi SetupIzWeba(True) + CheckPovezava)
-            final android.content.Context appCtx = requireContext().getApplicationContext();
-            if (!Globals.isNetworkAvailable(requireContext())) {
-                Toast.makeText(requireContext(), "Opozorilo: Ni internetne povezave! Uporabljeni bodo lokalni podatki.", Toast.LENGTH_LONG).show();
-                Globals.getInstance().vpisiOnNapakaKronologija("Zagon CheckPovezava", "[NI POVEZAVE NA INTERNET] Naprava ob zagonu nima internetne povezave");
-                // Tudi brez povezave poskusi prednaložiti lokalno shranjene šifrante
-                executor.execute(() -> si.ros.RosKasa.cache.LocalCacheManager.loadLargeSifrantiIfValid(appCtx));
-            } else {
-                executor.execute(() -> {
-                    try {
-                        int mId = 1;
-                        try { mId = Integer.parseInt(prefs.getMobileId()); } catch (Exception ignored) {}
-                        MobileSetupTp setup = RosKasaSoapClient.getAppConfig(prefs.getServerUrl(), prefs.getToken(), mId);
-                        prefs.saveMobileSetup(setup);
-                        String sifrantiSource = ensureLargeSifrantiLoaded(appCtx, mId);
-                        Globals.getInstance().logStartupCompletedIfPending(sifrantiSource);
-                        Globals.getInstance().posljiOfflineKronologijo();
-                        mainHandler.post(() -> {
-                            if (isAdded() && binding != null) {
-                                updateUiMode();
-                            }
-                        });
-                    } catch (Exception e) {
-                        Log.w("LoginFragment", "Napaka pri zagonu getAppConfig/šifranti: " + e.getMessage());
-                        if (!RosKasaSoapClient.isServerExceptionLogged(e)) {
-                            Globals.getInstance().vpisiOnNapakaKronologija("Zagon RosKasa v" + Globals.getInstance().getAppVersionInfo(), e);
-                        }
-                    }
-                });
-            }
+            runStartupSync();
         }
 
         final boolean[] isPasswordVisible = {false};
@@ -126,14 +97,115 @@ public class LoginFragment extends Fragment {
             return true;
         });
 
+        binding.btnRetryStartup.setOnClickListener(v -> runStartupSync());
+        binding.btnChangeServerUrl.setOnClickListener(v -> {
+            if (!isAdded()) return;
+            ChangeServerUrlDialog.show(requireContext(), prefs, (newUrl, verifiedSetup) -> {
+                if (!isAdded() || binding == null) return;
+                hideStartupError();
+                Toast.makeText(requireContext(), si.ros.RosKasa.R.string.change_url_saved_ok, Toast.LENGTH_LONG).show();
+                updateUiMode();
+                final android.content.Context appCtx = requireContext().getApplicationContext();
+                si.ros.RosKasa.cache.LocalCacheManager.invalidateLargeSifrantiCache(appCtx);
+                int mId = 1;
+                try { mId = Integer.parseInt(prefs.getMobileId()); } catch (Exception ignored) {}
+                final int finalMId = mId;
+                binding.progressBar.setVisibility(View.VISIBLE);
+                executor.execute(() -> {
+                    String sifrantiSource = ensureLargeSifrantiLoaded(appCtx, finalMId);
+                    Globals.getInstance().logStartupCompletedIfPending(sifrantiSource);
+                    Globals.getInstance().posljiOfflineKronologijo();
+                    mainHandler.post(() -> {
+                        if (isAdded() && binding != null) {
+                            binding.progressBar.setVisibility(View.GONE);
+                            updateUiMode();
+                        }
+                    });
+                });
+            });
+        });
+        binding.btnCloseApp.setOnClickListener(v -> {
+            Globals.getInstance().vpisiKronologijo("Zapiranje aplikacije ob neuspešnem zagonu");
+            if (getActivity() != null) {
+                getActivity().finishAffinity();
+            }
+        });
+
         binding.btnResetConfig.setOnClickListener(v -> {
             prefs.clearAll();
+            hideStartupError();
             binding.etServerUrl.setText("");
             binding.etMobileId.setText("");
             binding.etUsername.setText("");
             binding.etPassword.setText("");
             updateUiMode();
             Toast.makeText(requireContext(), "Nastavitve ponastavljene", Toast.LENGTH_SHORT).show();
+        });
+    }
+
+    private void showStartupError(String reason) {
+        if (!isAdded() || binding == null) return;
+        String currentUrl = prefs.getServerUrl();
+        String msg = "Neuspešen zagon (strežnik ni dosegljiv)\nURL: " + currentUrl;
+        if (reason != null && !reason.trim().isEmpty()) {
+            msg += "\n" + reason.trim();
+        }
+        binding.tvStartupError.setText(msg);
+        binding.layoutStartupError.setVisibility(View.VISIBLE);
+    }
+
+    private void hideStartupError() {
+        if (binding != null) {
+            binding.layoutStartupError.setVisibility(View.GONE);
+        }
+    }
+
+    private void runStartupSync() {
+        if (!isAdded() || binding == null || !prefs.isRegistered()) return;
+        // getAppConfig vedno svež ob zagonu (skladno z Delphi SetupIzWeba(True) + CheckPovezava)
+        final android.content.Context appCtx = requireContext().getApplicationContext();
+        if (!Globals.isNetworkAvailable(requireContext())) {
+            Toast.makeText(requireContext(), "Opozorilo: Ni internetne povezave! Uporabljeni bodo lokalni podatki.", Toast.LENGTH_LONG).show();
+            Globals.getInstance().vpisiOnNapakaKronologija("Zagon CheckPovezava", "[NI POVEZAVE NA INTERNET] Naprava ob zagonu nima internetne povezave");
+            showStartupError("Ni internetne povezave.");
+            // Tudi brez povezave poskusi prednaložiti lokalno shranjene šifrante
+            executor.execute(() -> si.ros.RosKasa.cache.LocalCacheManager.loadLargeSifrantiIfValid(appCtx));
+            return;
+        }
+
+        binding.progressBar.setVisibility(View.VISIBLE);
+        binding.btnRetryStartup.setEnabled(false);
+        executor.execute(() -> {
+            try {
+                int mId = 1;
+                try { mId = Integer.parseInt(prefs.getMobileId()); } catch (Exception ignored) {}
+                MobileSetupTp setup = RosKasaSoapClient.getAppConfig(prefs.getServerUrl(), prefs.getToken(), mId);
+                prefs.saveMobileSetup(setup);
+                String sifrantiSource = ensureLargeSifrantiLoaded(appCtx, mId);
+                Globals.getInstance().logStartupCompletedIfPending(sifrantiSource);
+                Globals.getInstance().posljiOfflineKronologijo();
+                mainHandler.post(() -> {
+                    if (isAdded() && binding != null) {
+                        binding.progressBar.setVisibility(View.GONE);
+                        binding.btnRetryStartup.setEnabled(true);
+                        hideStartupError();
+                        updateUiMode();
+                    }
+                });
+            } catch (Exception e) {
+                Log.w("LoginFragment", "Napaka pri zagonu getAppConfig/šifranti: " + e.getMessage());
+                if (!RosKasaSoapClient.isServerExceptionLogged(e)) {
+                    Globals.getInstance().vpisiOnNapakaKronologija("Zagon RosKasa v" + Globals.getInstance().getAppVersionInfo(), e);
+                }
+                final String errText = RosKasaSoapClient.formatServerException(e);
+                mainHandler.post(() -> {
+                    if (isAdded() && binding != null) {
+                        binding.progressBar.setVisibility(View.GONE);
+                        binding.btnRetryStartup.setEnabled(true);
+                        showStartupError(errText);
+                    }
+                });
+            }
         });
     }
 

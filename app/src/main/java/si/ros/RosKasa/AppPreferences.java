@@ -69,6 +69,18 @@ public class AppPreferences {
         saveRegistration(serverUrl, mobileId, token, "");
     }
 
+    /**
+     * Posodobi izključno URL strežnika, pri čemer ohrani obstoječi MOBILE_ID, TOKEN in ostale nastavitve.
+     */
+    public String updateServerUrl(String newServerUrl) {
+        String cleanUrl = RosKasaSoapClient.formatEndpoint(newServerUrl);
+        prefs.edit()
+                .putString(KEY_SERVER_URL, cleanUrl)
+                .apply();
+        Globals.getInstance().setServerUrl(cleanUrl);
+        return cleanUrl;
+    }
+
     public void saveMobileSetup(MobileSetupTp setup) {
         if (setup == null) return;
         SharedPreferences.Editor editor = prefs.edit();
